@@ -35,6 +35,7 @@ class App:
         self.asleep = False
         self.consent_screen = False
         self._last_kind = None
+        self.ctl = None
 
         root.title("AI Lokal")
         root.geometry("820x660")
@@ -82,8 +83,10 @@ class App:
         for text, var in (("Cari web", self.force_search), ("Lihat layar", self.screen_var)):
             tk.Checkbutton(bottom, text=text, variable=var, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG,
                            activeforeground=FG).pack(side="left", padx=3)
-        tk.Button(bottom, text="Kirim", command=self.send, bg=ACCENT, fg="white", relief="flat", padx=16,
-                  pady=6).pack(side="left", padx=(4, 0))
+        self.send_btn = tk.Button(bottom, text="Kirim", command=self.on_send_btn, bg=ACCENT, fg="white",
+                                  relief="flat", padx=16, pady=6, width=9)
+        self.send_btn.pack(side="left", padx=(4, 0))
+        root.bind("<Escape>", lambda e: self.stop_reply())
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self.poll)
@@ -152,7 +155,7 @@ class App:
                     self.hide_bar()
                     self.status_lbl.config(text="")
                     self.append(a[0] + "\n", "sys")
-                    self.busy = False
+                    self.set_busy(False)
                 elif kind == "say":
                     self.append(a[0], a[1] if len(a) > 1 else None)
                 elif kind == "alert":
@@ -176,7 +179,7 @@ class App:
                 elif kind == "end":
                     self.append("\n")
                     self.status_lbl.config(text="")
-                    self.busy = False
+                    self.set_busy(False)
         except queue.Empty:
             pass
         self.root.after(50, self.poll)
@@ -317,81 +320,119 @@ class App:
         paksa = self.force_search.get()
         self.force_search.set(False)
         self.screen_var.set(False)
-        self.busy = True
+        self.set_busy(True)
+        self.ctl = ctl = core.Kontrol()
         if layar:
             if cfg.get("otak") != "lokal" and not self.consent_screen:
                 if not messagebox.askokcancel(
                         "Kirim layar ke cloud?",
                         f"Otak aktif: {KEY2LABEL[cfg['otak']]}. Tangkapan layarmu akan DIKIRIM ke server mereka.\n"
                         "Pastikan tidak ada password/data rahasia di layar. Lanjutkan?"):
-                    self.busy = False
+                    self.set_busy(False)
                     return
                 self.consent_screen = True
             self.root.iconify()
-            self.root.after(500, lambda: self.grab_and_go(teks, paksa))
+            self.root.after(500, lambda: self.grab_and_go(teks, paksa, ctl))
         else:
-            threading.Thread(target=self.reply, args=(teks, paksa, None), daemon=True).start()
+            threading.Thread(target=self.reply, args=(teks, paksa, None, ctl), daemon=True).start()
 
-    def grab_and_go(self, teks, paksa):
+    def on_send_btn(self):
+        self.stop_reply() if self.busy else self.send()
+
+    def set_busy(self, b):
+        self.busy = b
+        if b:
+            self.send_btn.config(text="Berhenti ■", bg="#d9534f")
+        else:
+            self.send_btn.config(text="Kirim", bg=ACCENT)
+
+    def p(self, ctl, *item):
+        """Kirim update ke UI hanya jika proses ini belum dihentikan."""
+        if not ctl.stop:
+            self.post(*item)
+
+    def stop_reply(self):
+        if not self.busy or self.ctl is None or self.ctl.stop:
+            return
+        self.ctl.batal()
+        self.append("\n(dihentikan)\n", "sys")
+        self.status_lbl.config(text="")
+        self.hide_bar()
+        self.set_busy(False)
+        self.entry.focus()
+
+    def grab_and_go(self, teks, paksa, ctl):
         img = None
         try:
-            img = core.ambil_layar()
+            if not ctl.stop:
+                img = core.ambil_layar()
         except Exception as e:
             self.append(f"(Gagal menangkap layar: {e})\n", "sys")
         self.root.deiconify()
         self.root.lift()
-        threading.Thread(target=self.reply, args=(teks, paksa, img), daemon=True).start()
+        if not ctl.stop:
+            threading.Thread(target=self.reply, args=(teks, paksa, img, ctl), daemon=True).start()
 
-    def reply(self, teks, paksa, img):
+    def reply(self, teks, paksa, img, ctl):
         cfg = self.cfg
         try:
             brain = cfg.get("otak", "lokal")
             mode_online = core.online()
             if brain != "lokal" and not mode_online:
-                self.post("say", "(Offline, jadi aku pakai otak lokal dulu)\n", "sys")
+                self.p(ctl, "say", "(Offline, jadi aku pakai otak lokal dulu)\n", "sys")
                 brain = "lokal"
             opsi = core.opsi_mode(cfg)
             imgs = [img] if img else None
             konteks = ""
             if imgs:
-                self.post("say", "(melihat layar...)\n", "sys")
-                if brain == "lokal" and not core.model_tersedia(cfg["model_visi"]):
+                self.p(ctl, "say", "(melihat layar...)\n", "sys")
+            if brain == "lokal":
+                model = core.pilih_model(cfg, imgs)
+                if not core.model_tersedia(model):
                     if not mode_online:
-                        raise RuntimeError(f"Model penglihat '{cfg['model_visi']}' belum diunduh dan kamu offline.")
-                    core.pull_model(cfg["model_visi"], lambda t, f: self.post("progress", t, f))
-                    self.post("hidebar")
-            elif mode_online and (paksa or cfg.get("cari_otomatis")):
-                self.post("status", "Mengecek perlu cari atau tidak...")
+                        raise RuntimeError(f"Model '{model}' belum diunduh dan kamu offline.")
+                    core.pull_model(model, lambda t, f: self.p(ctl, "progress", t, f))
+                    self.p(ctl, "hidebar")
+            if not imgs and mode_online and (paksa or cfg.get("cari_otomatis")):
+                self.p(ctl, "status", "Mengecek perlu cari atau tidak...")
                 query = core.cari_query(teks, cfg, opsi, paksa)
-                if query:
-                    self.post("status", f"Mencari di internet: {query}")
+                if query and not ctl.stop:
+                    self.p(ctl, "status", f"Mencari di internet: {query}")
                     hasil = core.cari_web(query, cfg.get("jumlah_hasil_cari", 4))
                     if hasil:
                         konteks = f"\n\nHasil pencarian web untuk '{query}':\n{core.format_hasil(hasil)}"
+            if ctl.stop:
+                return
             msgs = ([{"role": "system", "content": core.system_prompt(cfg, mode_online, bool(imgs))}]
                     + core.potong_riwayat(self.history, opsi["riwayat"])
                     + [{"role": "user", "content": teks + konteks}])
-            self.post("status", "Berpikir..." if (brain == "lokal" and opsi["think"] and not imgs) else "Menjawab...")
-            penuh = self.generate(msgs, brain, imgs)
+            mikir = brain == "lokal" and not imgs and (opsi["think"] or core.model_berpikir(core.pilih_model(cfg)))
+            self.p(ctl, "status", "Berpikir..." if mikir else "Menjawab...")
+            penuh = self.generate(msgs, brain, imgs, ctl)
+            if ctl.stop:
+                return
             tag = "(sambil melihat layar) " if imgs else ""
             self.history += [{"role": "user", "content": tag + teks}, {"role": "assistant", "content": penuh}]
             core.save_memory(self.history)
             self.speak(penuh)
         except Exception as e:
-            self.post("say", f"\n[Gagal menjawab: {e}]", "sys")
-        self.post("end")
+            self.p(ctl, "say", f"\n[Gagal menjawab: {e}]", "sys")
+        self.p(ctl, "end")
 
-    def generate(self, msgs, brain, imgs=None):
+    def generate(self, msgs, brain, imgs=None, ctl=None):
+        ctl = ctl or core.Kontrol()
         nama = self.cfg["nama_ai"] + ("" if brain == "lokal" else f" ({KEY2LABEL[brain]})")
-        self.post("ai_start", nama)
+        self.p(ctl, "ai_start", nama)
         show_think = self.cfg.get("tampilkan_pikiran") and core.opsi_mode(self.cfg)["think"]
         penuh = ""
-        for jenis, potong in core.stream_reply(msgs, self.cfg, brain, imgs):
+        for jenis, potong in core.stream_reply(msgs, self.cfg, brain, imgs, ctl):
+            if ctl.stop:
+                break
             if jenis == "pikir" and not show_think:
                 continue
             if jenis == "jawab":
                 penuh += potong
-            self.post("token", jenis, potong)
+            self.p(ctl, "token", jenis, potong)
         return penuh
 
     # ---------- keamanan ----------
@@ -405,39 +446,44 @@ class App:
     def aksi_cek(self):
         if self.busy or self.asleep:
             return
-        self.busy = True
-        threading.Thread(target=self.run_cek, daemon=True).start()
+        self.set_busy(True)
+        self.ctl = ctl = core.Kontrol()
+        threading.Thread(target=self.run_cek, args=(ctl,), daemon=True).start()
 
-    def run_cek(self):
+    def run_cek(self, ctl):
         try:
-            self.post("status", "Memeriksa laptop (sekitar 30 detik)...")
+            self.p(ctl, "status", "Memeriksa laptop (sekitar 30 detik)...")
             laporan = security.format_report(security.full_check())
-            self.post("say", "\n🛡️ Hasil pemeriksaan keamanan:\n", "sys")
-            self.post("say", laporan + "\n", "rep")
+            if ctl.stop:
+                return
+            self.p(ctl, "say", "\n🛡️ Hasil pemeriksaan keamanan:\n", "sys")
+            self.p(ctl, "say", laporan + "\n", "rep")
             prompt = ("Berikut hasil pemeriksaan keamanan laptop pengguna. Jelaskan dengan bahasa sederhana: apa yang "
                       "sudah aman, apa yang perlu diperhatikan, dan langkah konkret berurutan prioritas. Jangan "
                       "mengarang temuan di luar laporan. Beri tahu juga bila temuan 'perlu dicek' kemungkinan besar "
                       f"normal.\n\n{laporan}")
             msgs = [{"role": "system", "content": core.system_prompt(self.cfg, core.online())},
                     {"role": "user", "content": prompt}]
-            self.post("status", "Menganalisis hasil (diproses di laptop, tidak dikirim ke internet)...")
-            self.generate(msgs, "lokal")  # data keamanan selalu dianalisis lokal
+            self.p(ctl, "status", "Menganalisis hasil (diproses di laptop, tidak dikirim ke internet)...")
+            self.generate(msgs, "lokal", None, ctl)  # data keamanan selalu dianalisis lokal
         except Exception as e:
-            self.post("say", f"[Pemeriksaan gagal: {e}]\n", "sys")
-        self.post("end")
+            self.p(ctl, "say", f"[Pemeriksaan gagal: {e}]\n", "sys")
+        self.p(ctl, "end")
 
     def aksi_defender(self):
         if self.busy or self.asleep:
             return
-        self.busy = True
+        self.set_busy(True)
+        self.ctl = ctl = core.Kontrol()
 
         def run():
-            self.post("status", "Windows Defender sedang memindai (bisa beberapa menit)...")
+            self.p(ctl, "status", "Windows Defender sedang memindai (bisa beberapa menit)...")
             try:
-                self.post("say", "\n🛡️ " + security.scan_defender() + "\n", "sys")
+                hasil = security.scan_defender()
+                self.p(ctl, "say", "\n🛡️ " + hasil + "\n", "sys")
             except Exception as e:
-                self.post("say", f"[Scan gagal: {e}]\n", "sys")
-            self.post("end")
+                self.p(ctl, "say", f"[Scan gagal: {e}]\n", "sys")
+            self.p(ctl, "end")
         threading.Thread(target=run, daemon=True).start()
 
     # ---------- pengaturan ----------
@@ -498,6 +544,8 @@ class App:
         mode.set(c.get("mode_respons", "seimbang")); mode.pack(fill="x", padx=12)
         lbl(t, "Model lokal untuk ngobrol (contoh: qwen3:1.7b = cepat, qwen3:4b, qwen3:8b = pintar)")
         model = ttk.Combobox(t, values=core.daftar_model()); model.set(c["model"]); model.pack(fill="x", padx=12)
+        lbl(t, "Model lokal untuk mode 'pintar' / berpikir (mis. qwen3:4b-thinking). Kosongkan untuk memakai model di atas")
+        pintar = ent(t, c.get("model_pintar", ""))
         lbl(t, "Model lokal untuk melihat layar (harus mendukung gambar, mis. gemma3:4b, qwen2.5vl:3b)")
         visi = ent(t, c.get("model_visi", "gemma3:4b"))
         v_pikir = tk.BooleanVar(value=c.get("tampilkan_pikiran", False))
@@ -574,7 +622,7 @@ class App:
                      sapaan=sapaan.get().strip() or "Selamat datang kembali", persona=persona.get("1.0", "end").strip(),
                      kata_tidur=csv(k_tidur.get(), c["kata_tidur"]), kata_bangun=csv(k_bangun.get(), c["kata_bangun"]),
                      kata_matikan=csv(k_mati.get(), c["kata_matikan"]), suara=v_suara.get(),
-                     mode_respons=mode.get(), model=baru, model_visi=visi.get().strip() or "gemma3:4b",
+                     mode_respons=mode.get(), model=baru, model_pintar=pintar.get().strip(), model_visi=visi.get().strip() or "gemma3:4b",
                      tampilkan_pikiran=v_pikir.get(), cari_otomatis=v_cari.get(),
                      pantau_keamanan=v_pantau.get(), interval_pantau_menit=iv)
             for k in keys:

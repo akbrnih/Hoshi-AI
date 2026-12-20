@@ -1,6 +1,6 @@
 ; Skrip Inno Setup: membuat AILokal-Setup.exe
 #define AppName "AI Lokal"
-#define AppVersion "1.1.0"
+#define AppVersion "1.1.1"
 
 [Setup]
 AppId={{B7C1F3A2-5E4D-4C8B-9A61-2D7E0F4A9C11}

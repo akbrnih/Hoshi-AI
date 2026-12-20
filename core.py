@@ -54,7 +54,10 @@ def load_config():
         user = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
     except Exception:
         user = {}
-    return _merge(default, user)  # kunci baru dari versi baru otomatis ikut
+    cfg = _merge(default, user)  # kunci baru dari versi baru otomatis ikut
+    if cfg.get("model") == "qwen3:4b":  # varian lama ini selalu 'berpikir' & bocor ke jawaban
+        cfg["model"] = "qwen3:4b-instruct"
+    return cfg
 
 
 def save_config(cfg):
@@ -299,34 +302,102 @@ def _post_chat(payload):
     return r
 
 
-def stream_local(messages, cfg, images=None):
+class Kontrol:
+    """Dipakai untuk menghentikan jawaban yang sedang dibuat."""
+    def __init__(self):
+        self.stop = False
+        self.resp = None
+
+    def batal(self):
+        self.stop = True
+        try:
+            if self.resp is not None:
+                self.resp.close()
+        except Exception:
+            pass
+
+
+_CAP = {}
+
+
+def model_berpikir(model):
+    """True jika model punya mode berpikir (jawabannya bisa berisi proses berpikir)."""
+    if model in _CAP:
+        return _CAP[model]
+    heur = any(k in model.lower() for k in ("thinking", "deepseek-r1", "qwq"))
+    try:
+        d = requests.post(f"{OLLAMA}/api/show", json={"model": model, "name": model}, timeout=10).json()
+        _CAP[model] = "thinking" in (d.get("capabilities") or []) or heur
+        return _CAP[model]
+    except Exception:
+        return heur
+
+
+def pilih_model(cfg, images=None):
+    if images:
+        return cfg.get("model_visi") or cfg["model"]
+    if opsi_mode(cfg)["think"] and cfg.get("model_pintar"):
+        return cfg["model_pintar"]
+    return cfg["model"]
+
+
+def stream_local(messages, cfg, images=None, ctl=None):
     o = opsi_mode(cfg)
     msgs = [dict(m) for m in messages]
-    model = cfg["model"]
+    model = pilih_model(cfg, images)
     if images:
         msgs[-1]["images"] = images
-        model = cfg.get("model_visi") or model
+    cap = (not images) and model_berpikir(model)
+    minta_pikir = bool(o["think"] and cap)
     options = {"num_ctx": o["num_ctx"]}
-    if o["num_predict"] > 0:
+    if o["num_predict"] > 0 and not cap:  # batas token bisa memotong proses berpikir, jadi hanya untuk model non-berpikir
         options["num_predict"] = o["num_predict"]
-    payload = {"model": model, "messages": msgs, "stream": True, "think": bool(o["think"] and not images),
-               "keep_alive": "30m", "options": options}
+    payload = {"model": model, "messages": msgs, "stream": True, "keep_alive": "30m", "options": options}
+    if cap:
+        payload["think"] = minta_pikir
     r = _post_chat(payload)
+    if ctl:
+        ctl.resp = r
+        if ctl.stop:
+            r.close()
+            return
+    # Model berpikir yang diminta TIDAK berpikir kadang tetap berpikir dan menaruhnya di isi jawaban
+    # (berakhir dengan </think>). Tahan dulu sampai penanda itu muncul agar tidak tampil ke pengguna.
+    tahan = cap and not minta_pikir
+    buf, selesai = "", False
     for line in r.iter_lines():
+        if ctl and ctl.stop:
+            r.close()
+            return
         if not line:
             continue
         msg = json.loads(line).get("message", {})
         if msg.get("thinking"):
             yield "pikir", msg["thinking"]
-        if msg.get("content"):
-            yield "jawab", msg["content"]
+        c = msg.get("content")
+        if not c:
+            continue
+        if tahan and not selesai:
+            buf += c
+            if "</think>" in buf:
+                pikir, _, sisa = buf.partition("</think>")
+                selesai = True
+                if pikir.strip():
+                    yield "pikir", pikir.replace("<think>", "")
+                if sisa.strip():
+                    yield "jawab", sisa.lstrip()
+        else:
+            yield "jawab", c
+    if tahan and not selesai and buf:
+        yield "jawab", re.sub(r"</?think>", "", buf).strip()
 
 
 def tanya_singkat(prompt, cfg):
     try:
         r = _post_chat({"model": cfg["model"], "stream": False, "think": False,
                         "messages": [{"role": "user", "content": prompt}], "keep_alive": "30m"})
-        return r.json()["message"]["content"].strip()
+        txt = r.json()["message"]["content"]
+        return txt.split("</think>")[-1].strip()
     except Exception:
         return "TIDAK"
 
@@ -364,7 +435,7 @@ def _max_tokens(cfg):
     return max(n, 512) if n > 0 else 2048
 
 
-def stream_claude(messages, cfg, images=None):
+def stream_claude(messages, cfg, images=None, ctl=None):
     system = messages[0]["content"] if messages[0]["role"] == "system" else ""
     msgs = [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] != "system"]
     if images:
@@ -376,13 +447,18 @@ def stream_claude(messages, cfg, images=None):
                       json={"model": cfg["model_cloud"]["claude"], "max_tokens": _max_tokens(cfg),
                             "system": system, "messages": msgs, "stream": True})
     _cek(r, "Claude")
+    if ctl:
+        ctl.resp = r
     for ev in _sse(r):
+        if ctl and ctl.stop:
+            r.close()
+            return
         d = ev.get("delta", {})
         if ev.get("type") == "content_block_delta" and d.get("type") == "text_delta":
             yield "jawab", d["text"]
 
 
-def stream_openai(messages, cfg, images=None):
+def stream_openai(messages, cfg, images=None, ctl=None):
     msgs = [dict(m) for m in messages]
     if images:
         msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]}] + [
@@ -391,14 +467,19 @@ def stream_openai(messages, cfg, images=None):
                       headers={"Authorization": f"Bearer {cfg['api_keys']['chatgpt']}"},
                       json={"model": cfg["model_cloud"]["chatgpt"], "messages": msgs, "stream": True})
     _cek(r, "ChatGPT")
+    if ctl:
+        ctl.resp = r
     for ev in _sse(r):
+        if ctl and ctl.stop:
+            r.close()
+            return
         for ch in ev.get("choices", []):
             t = (ch.get("delta") or {}).get("content")
             if t:
                 yield "jawab", t
 
 
-def stream_gemini(messages, cfg, images=None):
+def stream_gemini(messages, cfg, images=None, ctl=None):
     system = messages[0]["content"] if messages[0]["role"] == "system" else ""
     contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
                 for m in messages if m["role"] != "system"]
@@ -409,21 +490,31 @@ def stream_gemini(messages, cfg, images=None):
                       stream=True, timeout=120, headers={"x-goog-api-key": cfg["api_keys"]["gemini"]},
                       json={"system_instruction": {"parts": [{"text": system}]}, "contents": contents})
     _cek(r, "Gemini")
+    if ctl:
+        ctl.resp = r
     for ev in _sse(r):
+        if ctl and ctl.stop:
+            r.close()
+            return
         for c in ev.get("candidates", []):
             for p in (c.get("content") or {}).get("parts", []):
                 if p.get("text") and not p.get("thought"):
                     yield "jawab", p["text"]
 
 
-def stream_reply(messages, cfg, brain="lokal", images=None):
-    if brain == "lokal":
-        yield from stream_local(messages, cfg, images)
-        return
-    if not cfg["api_keys"].get(brain):
-        raise RuntimeError(f"API key untuk {brain} belum diisi (Pengaturan > Cloud).")
-    fn = {"claude": stream_claude, "chatgpt": stream_openai, "gemini": stream_gemini}[brain]
-    yield from fn(messages, cfg, images)
+def stream_reply(messages, cfg, brain="lokal", images=None, ctl=None):
+    try:
+        if brain == "lokal":
+            yield from stream_local(messages, cfg, images, ctl)
+            return
+        if not cfg["api_keys"].get(brain):
+            raise RuntimeError(f"API key untuk {brain} belum diisi (Pengaturan > Cloud).")
+        fn = {"claude": stream_claude, "chatgpt": stream_openai, "gemini": stream_gemini}[brain]
+        yield from fn(messages, cfg, images, ctl)
+    except Exception:
+        if ctl and ctl.stop:  # error akibat koneksi sengaja ditutup saat dihentikan
+            return
+        raise
 
 
 # ---------- layar ----------
