@@ -1,0 +1,12 @@
+{
+  "nama_ai": "Nova",
+  "nama_pengguna": "",
+  "sapaan": "Selamat datang kembali",
+  "model": "qwen3:4b",
+  "persona": "Kamu adalah Nova, asisten pribadi yang ramah, santai, dan cerdas. Kamu berbicara dalam bahasa Indonesia yang natural. Jawabanmu jelas, ringkas, dan jujur. Jika tidak tahu, katakan tidak tahu.",
+  "berpikir": true,
+  "tampilkan_pikiran": false,
+  "suara": false,
+  "cari_otomatis": true,
+  "jumlah_hasil_cari": 5
+}

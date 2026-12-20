@@ -1,0 +1,4 @@
+requests
+ddgs
+pyttsx3
+pyinstaller
