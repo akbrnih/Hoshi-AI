@@ -1,4 +1,6 @@
 requests
 ddgs
 pyttsx3
+psutil
+pillow
 pyinstaller

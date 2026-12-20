@@ -1,0 +1,23 @@
+# AI Lokal v1.1
+
+## Fitur
+- Chat lokal (Ollama), mode respons Cepat / Seimbang / Pintar, kepribadian dan sapaan bisa diatur
+- Cari internet otomatis saat online, tetap jalan saat offline
+- **Lihat layar**: centang "Lihat layar" atau ketik "lihat layar ku" (screenshot hanya di memori, tidak disimpan)
+- **Keamanan**: menu "Keamanan" (periksa laptop, scan Defender, saran) dan pemantau otomatis (Pengaturan > Keamanan)
+- **Tidur / bangun / tutup**: "selamat tidur" / "bangun" / "matikan diri" (kata-katanya bisa diubah)
+- **Skill**: Pengaturan > Skill, atau ketik `ingat: ...` di chat
+- **Otak cloud**: pilih Claude / Gemini / ChatGPT di dropdown atas (butuh API key, Pengaturan > Cloud)
+
+## Membuat installer
+- GitHub Actions: unggah folder ini ke repository, jalankan workflow "Build installer Windows", unduh `AILokal-Setup`.
+- Atau di Windows: pasang Python + Inno Setup 6, jalankan `build.bat` -> `output\AILokal-Setup.exe`.
+
+## Memperbarui aplikasi (tanpa menghapus apa pun)
+1. Ganti file kode dengan versi baru, naikkan `AppVersion` di `installer.iss` (mis. 1.1.0 -> 1.2.0).
+2. Bangun installer baru (langkah di atas).
+3. Jalankan `AILokal-Setup.exe` yang baru DI ATAS yang lama. Tidak perlu uninstall. Installer menutup aplikasi
+   yang sedang jalan lalu menimpa file programnya.
+Pengaturan, ingatan, skill, dan API key tersimpan di `%APPDATA%\AILokal` sehingga tidak ikut terhapus.
+Pengaturan baru dari versi baru ditambahkan otomatis tanpa menimpa pilihanmu.
+Model AI di Ollama juga tidak terhapus (diperbarui terpisah dengan `ollama pull <nama-model>`).
