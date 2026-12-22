@@ -1,0 +1,34 @@
+{
+  "app_name": "Hoshicorn",
+  "user_name": "Akbar",
+  "theme_name": "Capricorn Celestial Midnight",
+  "colors": {
+    "bg_main": "#0b1222",
+    "bg_header": "#0f1a30",
+    "bg_surface": "#121e36",
+    "bg_input": "#172542",
+    "bg_hover": "#1f3257",
+    "border": "#2a416e",
+    "accent_primary": "#6aa8ff",
+    "accent_hover": "#8bc0ff",
+    "accent_ice": "#bfe0ff",
+    "accent_danger": "#e0586d",
+    "accent_danger_hover": "#f06d81",
+    "status_online": "#5ee6a8",
+    "text_primary": "#edf4ff",
+    "text_secondary": "#9cb4d9",
+    "text_user_name": "#6ef0b4",
+    "text_ai_name": "#8cc2ff"
+  },
+  "fonts": {
+    "family": "Segoe UI",
+    "title_size": 14,
+    "body_size": 10,
+    "small_size": 9
+  },
+  "assets": {
+    "icon_ico": "assets/hoshicorn_logo.ico",
+    "logo_png": "assets/hoshicorn_logo.png",
+    "header_bg_png": "assets/hoshicorn_header_bg.png"
+  }
+}

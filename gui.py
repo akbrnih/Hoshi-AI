@@ -1,21 +1,22 @@
-"""Jendela chat AI Lokal v1.1 (tkinter)."""
+"""Hoshicorn / AI Lokal: jendela chat (tkinter, tema Capricorn Celestial Midnight)."""
 import queue
 import re
 import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk, scrolledtext, messagebox
+from tkinter import ttk, messagebox
 
 import core
 import security
+import ui_theme as T
+from ui_theme import C, FONT
 
-BG, PANEL, FG, ACCENT, MUTED = "#1e1f26", "#2a2c36", "#e8e8ee", "#6c8cff", "#8a8d9b"
-FONT = ("Segoe UI", 11)
 BRAINS = [("lokal", "Lokal (Ollama)"), ("claude", "Claude"), ("gemini", "Gemini"), ("chatgpt", "ChatGPT")]
 KEY2LABEL = dict(BRAINS)
 LABEL2KEY = {l: k for k, l in BRAINS}
 RE_CEK = re.compile(r"\b(cek|periksa|scan|pindai)\b.*\b(keamanan|laptop|komputer|virus|malware)\b|\bada virus\b", re.I)
+WARN = "#e0b050"
 _mutex = None
 
 
@@ -34,82 +35,117 @@ class App:
         self.busy = False
         self.asleep = False
         self.consent_screen = False
-        self._last_kind = None
         self.ctl = None
+        self.bubbles = []
+        self.cur_bubble = None
+        self._tok = []
+        self._last_kind = None
+        self._cfg_after = None
+        self._logo = None
 
-        root.title("AI Lokal")
-        root.geometry("820x660")
-        root.minsize(600, 440)
-        root.configure(bg=BG)
-        self.style()
-
-        top = tk.Frame(root, bg=PANEL)
-        top.pack(fill="x")
-        self.title_lbl = tk.Label(top, text=self.cfg["nama_ai"], bg=PANEL, fg=FG, font=("Segoe UI", 14, "bold"))
-        self.title_lbl.pack(side="left", padx=12, pady=8)
-        self.net_lbl = tk.Label(top, text="● memeriksa...", bg=PANEL, fg=MUTED, font=("Segoe UI", 10))
-        self.net_lbl.pack(side="left", padx=6)
-        self.brain_var = tk.StringVar(value=KEY2LABEL.get(self.cfg.get("otak", "lokal"), "Lokal (Ollama)"))
-        cb = ttk.Combobox(top, textvariable=self.brain_var, values=[l for _, l in BRAINS], state="readonly", width=14)
-        cb.pack(side="left", padx=8)
-        cb.bind("<<ComboboxSelected>>", self.on_brain)
-        for text, cmd in (("Pengaturan", self.open_settings), ("Hapus ingatan", self.reset_memory),
-                          ("Keamanan ▾", self.menu_keamanan)):
-            b = tk.Button(top, text=text, command=cmd, bg=BG, fg=FG, relief="flat", padx=10)
-            b.pack(side="right", padx=(0, 6), pady=6)
-            if text.startswith("Keamanan"):
-                self.sec_btn = b
-
-        self.chat = scrolledtext.ScrolledText(root, wrap="word", bg=BG, fg=FG, font=FONT, relief="flat",
-                                              padx=14, pady=10, state="disabled", insertbackground=FG)
-        self.chat.pack(fill="both", expand=True)
-        self.chat.tag_config("ai_name", foreground=ACCENT, font=("Segoe UI", 11, "bold"))
-        self.chat.tag_config("user_name", foreground="#7fd48a", font=("Segoe UI", 11, "bold"))
-        self.chat.tag_config("think", foreground=MUTED, font=("Segoe UI", 10, "italic"))
-        self.chat.tag_config("sys", foreground="#e0b050", font=("Segoe UI", 10))
-        self.chat.tag_config("rep", foreground=FG, font=("Consolas", 10), background=PANEL)
-
-        self.status_lbl = tk.Label(root, text="", bg=BG, fg=MUTED, font=("Segoe UI", 10), anchor="w")
-        self.status_lbl.pack(fill="x", padx=14)
-        self.bar = ttk.Progressbar(root, mode="determinate", maximum=100)
-
-        bottom = tk.Frame(root, bg=BG)
-        bottom.pack(fill="x", padx=10, pady=10)
-        self.entry = tk.Entry(bottom, bg=PANEL, fg=FG, font=FONT, relief="flat", insertbackground=FG)
-        self.entry.pack(side="left", fill="x", expand=True, ipady=8, padx=(0, 8))
-        self.entry.bind("<Return>", self.send)
-        self.force_search = tk.BooleanVar(value=False)
-        self.screen_var = tk.BooleanVar(value=False)
-        for text, var in (("Cari web", self.force_search), ("Lihat layar", self.screen_var)):
-            tk.Checkbutton(bottom, text=text, variable=var, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG,
-                           activeforeground=FG).pack(side="left", padx=3)
-        self.send_btn = tk.Button(bottom, text="Kirim", command=self.on_send_btn, bg=ACCENT, fg="white",
-                                  relief="flat", padx=16, pady=6, width=9)
-        self.send_btn.pack(side="left", padx=(4, 0))
-        root.bind("<Escape>", lambda e: self.stop_reply())
+        root.title(self.cfg["nama_ai"])
+        root.geometry("960x640")
+        root.minsize(880, 520)
+        root.configure(bg=C["bg_main"])
+        T.set_icon(root)
+        T.dark_titlebar(root)
+        T.setup_styles(root)
+        self.build_header()
+        self.build_bottom()  # dipasang sebelum body agar input selalu terlihat
+        self.build_body()
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.bind("<Escape>", lambda e: self.stop_reply())
         root.after(100, self.poll)
         threading.Thread(target=self.setup, daemon=True).start()
         threading.Thread(target=self.net_loop, daemon=True).start()
         threading.Thread(target=self.monitor_loop, daemon=True).start()
 
-    def style(self):
-        s = ttk.Style()
-        try:
-            s.theme_use("clam")
-        except tk.TclError:
-            pass
-        s.configure("TNotebook", background=BG, borderwidth=0)
-        s.configure("TNotebook.Tab", background=PANEL, foreground=FG, padding=(12, 6))
-        s.map("TNotebook.Tab", background=[("selected", ACCENT)], foreground=[("selected", "white")])
-        s.configure("TCombobox", fieldbackground=PANEL, background=PANEL, foreground=FG, arrowcolor=FG)
-        s.map("TCombobox", fieldbackground=[("readonly", PANEL)], foreground=[("readonly", FG)])
-        s.configure("Horizontal.TProgressbar", troughcolor=PANEL, background=ACCENT, borderwidth=0)
+    # ---------- tampilan ----------
+    def build_header(self):
+        logo = bgimg = None
+        if T.HAS_PIL:
+            try:
+                logo = T.ImageTk.PhotoImage(T.Image.open(T.asset("logo_png")).resize((40, 40), T.Image.Resampling.LANCZOS))
+                self._logo = logo
+                bgimg = T.Image.open(T.asset("header_bg_png")).convert("RGBA")
+            except Exception:
+                pass
+        self.header = h = T.Header(self.root, self.cfg["nama_ai"], logo, bgimg)
+        h.pack(fill="x")
+        self.brain_var = tk.StringVar(value=KEY2LABEL.get(self.cfg.get("otak", "lokal"), "Lokal (Ollama)"))
+        cb = ttk.Combobox(h, textvariable=self.brain_var, values=[l for _, l in BRAINS], state="readonly",
+                          width=16, style="Hoshicorn.TCombobox")
+        cb.bind("<<ComboboxSelected>>", lambda e: (self.on_brain(), cb.selection_clear()))
+        h.attach_combo(cb)
+        h.add_button("sec", "Keamanan  ▾", self.menu_keamanan)
+        h.add_button("clear", "Hapus ingatan", self.reset_memory)
+        h.add_button("set", "Pengaturan", self.open_settings)
 
-    # ---------- util UI ----------
-    def post(self, *item):
-        self.q.put(item)
+    def build_body(self):
+        body = tk.Frame(self.root, bg=C["bg_main"])
+        body.pack(fill="both", expand=True, padx=14, pady=(12, 4))
+        self.card = card = tk.Frame(body, bg=C["bg_surface"], highlightbackground=C["border"], highlightthickness=1)
+        card.pack(fill="both", expand=True)
+        self.status_lbl = tk.Label(card, text="", bg=C["bg_surface"], fg=C["text_secondary"], font=(FONT, 9), anchor="w")
+        self.status_lbl.pack(side="bottom", fill="x", padx=16, pady=(0, 8))
+        self.bar = ttk.Progressbar(card, mode="determinate", maximum=100, style="Hoshicorn.Horizontal.TProgressbar")
+        sb = ttk.Scrollbar(card, orient="vertical", style="Hoshicorn.Vertical.TScrollbar")
+        sb.pack(side="right", fill="y", padx=(0, 3), pady=3)
+        self.chat = tk.Text(card, bg=C["bg_surface"], fg=C["text_primary"], insertbackground=C["accent_ice"],
+                            relief="flat", bd=0, highlightthickness=0, wrap="word", font=(FONT, 10), padx=16, pady=14,
+                            height=1, state="disabled", selectbackground=C["bg_hover"], cursor="arrow",
+                            yscrollcommand=sb.set)
+        sb.config(command=self.chat.yview)
+        self.chat.pack(side="left", fill="both", expand=True)
+        self.chat.tag_configure("left", justify="left", spacing1=5, spacing3=5, lmargin1=2, lmargin2=2)
+        self.chat.tag_configure("right", justify="right", spacing1=5, spacing3=5, rmargin=2)
+        self.chat.tag_configure("sys", foreground=WARN, font=(FONT, 9, "italic"), spacing1=3, spacing3=3)
+        self.chat.tag_configure("rep", foreground=C["text_primary"], font=("Consolas", 9), background=C["bg_input"],
+                                lmargin1=10, lmargin2=10, spacing1=1, spacing3=1)
+        self.chat.bind("<Configure>", self.on_chat_resize)
+
+    def build_bottom(self):
+        self.bottom = bottom = tk.Frame(self.root, bg=C["bg_main"])
+        bottom.pack(side="bottom", fill="x", padx=14, pady=(4, 14))
+        self.entry = T.RoundEntry(bottom, f"Ketik pesan untuk {self.cfg['nama_ai']}...")
+        self.entry.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self.entry.bind("<Return>", self.send)
+        self.force_search = tk.BooleanVar(value=False)
+        self.screen_var = tk.BooleanVar(value=False)
+        for text, var in (("Cari web", self.force_search), ("Lihat layar", self.screen_var)):
+            tk.Checkbutton(bottom, text=text, variable=var, bg=C["bg_main"], fg=C["text_secondary"],
+                           selectcolor=C["bg_input"], activebackground=C["bg_main"], activeforeground=C["text_primary"],
+                           font=(FONT, 9), bd=0, highlightthickness=0).pack(side="left", padx=4)
+        self.send_btn = T.RButton(bottom, "Kirim", self.on_send_btn, kind="primary", padx=18, pady=10, radius=12,
+                                  min_width=104)
+        self.send_btn.pack(side="left", padx=(8, 0))
+
+    # ---------- balon & teks di chat ----------
+    def maxw(self):
+        w = self.chat.winfo_width()
+        return 520 if w < 100 else max(300, min(680, int(w * 0.72)))
+
+    def wheel(self, e):
+        num = getattr(e, "num", 0)
+        d = -1 if num == 4 else 1 if num == 5 else (-1 if e.delta > 0 else 1)
+        self.chat.yview_scroll(d * 3, "units")
+        return "break"
+
+    def add_bubble(self, role, name, text=""):
+        b = T.Bubble(self.chat, role, name, self.wheel, self.maxw())
+        if text:
+            b.append(text)
+        self.chat.config(state="normal")
+        start = self.chat.index("end-1c")
+        self.chat.window_create("end", window=b, pady=2)
+        self.chat.insert("end", "\n")
+        self.chat.tag_add("right" if role == "user" else "left", start, "end-1c")
+        self.chat.config(state="disabled")
+        b.relayout(self.maxw())
+        self.bubbles.append(b)
+        self.chat.see("end")
+        return b
 
     def append(self, text, tag=None):
         self.chat.config(state="normal")
@@ -117,18 +153,60 @@ class App:
         self.chat.config(state="disabled")
         self.chat.see("end")
 
+    def on_chat_resize(self, e=None):
+        if self._cfg_after:
+            self.root.after_cancel(self._cfg_after)
+        self._cfg_after = self.root.after(120, self.relayout_all)
+
+    def relayout_all(self):
+        m = self.maxw()
+        for b in self.bubbles:
+            try:
+                b.relayout(m)
+            except tk.TclError:
+                pass
+
+    def clear_chat(self):
+        for b in self.bubbles:
+            try:
+                b.destroy()
+            except tk.TclError:
+                pass
+        self.bubbles.clear()
+        self.cur_bubble = None
+        self.chat.config(state="normal")
+        self.chat.delete("1.0", "end")
+        self.chat.config(state="disabled")
+
     def hide_bar(self):
         self.bar.stop()
         self.bar.pack_forget()
+
+    def flush_tokens(self):
+        if not self._tok or self.cur_bubble is None:
+            self._tok = []
+            return
+        for kind, t in self._tok:
+            if kind == "jawab" and self._last_kind == "pikir":
+                self.cur_bubble.append("\n", "pikir")
+            self._last_kind = kind
+            self.cur_bubble.append(t, kind)
+        self._tok = []
+        self.cur_bubble.relayout()
+        self.chat.see("end")
 
     def poll(self):
         try:
             while True:
                 kind, *a = self.q.get_nowait()
+                if kind == "token":
+                    self._tok.append((a[0], a[1]))
+                    continue
+                self.flush_tokens()
                 if kind == "progress":
                     self.status_lbl.config(text=a[0])
                     if not self.bar.winfo_ismapped():
-                        self.bar.pack(fill="x", padx=14, pady=(0, 4), before=self.entry.master)
+                        self.bar.pack(side="bottom", fill="x", padx=16, pady=(0, 4), after=self.status_lbl)
                     if a[1] is None:
                         self.bar.config(mode="indeterminate")
                         self.bar.start(15)
@@ -139,10 +217,11 @@ class App:
                     self.status_lbl.config(text=a[0])
                 elif kind == "net":
                     if self.asleep:
-                        self.net_lbl.config(text="💤 Tidur", fg=MUTED)
+                        self.header.set_badge("💤 Tidur", C["text_secondary"])
+                    elif a[0]:
+                        self.header.set_badge("Online", C["status_online"])
                     else:
-                        self.net_lbl.config(text="● Online" if a[0] else "● Offline (fitur terbatas)",
-                                            fg="#7fd48a" if a[0] else "#e0b050")
+                        self.header.set_badge("Offline (terbatas)", WARN)
                 elif kind == "ready":
                     self.hide_bar()
                     self.status_lbl.config(text="")
@@ -170,18 +249,13 @@ class App:
                         pass
                 elif kind == "ai_start":
                     self._last_kind = None
-                    self.append(f"\n{a[0]}: ", "ai_name")
-                elif kind == "token":
-                    if a[0] == "jawab" and self._last_kind == "pikir":
-                        self.append("\n")
-                    self._last_kind = a[0]
-                    self.append(a[1], "think" if a[0] == "pikir" else None)
+                    self.cur_bubble = self.add_bubble("ai", a[0])
                 elif kind == "end":
-                    self.append("\n")
                     self.status_lbl.config(text="")
                     self.set_busy(False)
         except queue.Empty:
             pass
+        self.flush_tokens()
         self.root.after(50, self.poll)
 
     # ---------- setup & loop latar ----------
@@ -206,6 +280,9 @@ class App:
             self.post("ready")
         except Exception as e:
             self.post("fatal", f"Terjadi kesalahan saat persiapan: {e}")
+
+    def post(self, *item):
+        self.q.put(item)
 
     def net_loop(self):
         while True:
@@ -237,8 +314,7 @@ class App:
         sapa = self.cfg["sapaan"] + (f", {nama}!" if nama else "!")
         if bangun:
             sapa = "Aku sudah bangun. " + sapa
-        self.append(f"{self.cfg['nama_ai']}: ", "ai_name")
-        self.append(sapa + "\n")
+        self.add_bubble("ai", self.cfg["nama_ai"], sapa)
         self.speak(sapa)
         self.entry.focus()
 
@@ -259,22 +335,19 @@ class App:
     # ---------- tidur / bangun / keluar ----------
     def go_sleep(self):
         self.asleep = True
-        pesan = "Selamat tidur 💤 Aku istirahat dulu. Ketik 'bangun' kalau butuh aku lagi."
-        self.append(f"\n{self.cfg['nama_ai']}: ", "ai_name")
-        self.append(pesan + "\n")
+        self.add_bubble("ai", self.cfg["nama_ai"], "Selamat tidur 💤 Aku istirahat dulu. Ketik 'bangun' kalau butuh aku lagi.")
         self.speak("Selamat tidur")
-        self.net_lbl.config(text="💤 Tidur", fg=MUTED)
+        self.header.set_badge("💤 Tidur", C["text_secondary"])
         threading.Thread(target=core.unload_model, args=(self.cfg,), daemon=True).start()
 
     def wake(self):
         self.asleep = False
-        self.net_lbl.config(text="● memeriksa...", fg=MUTED)
+        self.header.set_badge("memeriksa...", C["text_secondary"])
         self.greet(bangun=True)
         threading.Thread(target=core.warmup, args=(self.cfg,), daemon=True).start()
 
     def quit_app(self):
-        self.append(f"\n{self.cfg['nama_ai']}: ", "ai_name")
-        self.append("Sampai jumpa! 👋\n")
+        self.add_bubble("ai", self.cfg["nama_ai"], "Sampai jumpa! 👋")
         self.speak("Sampai jumpa")
         self.root.after(1500, self.on_close)
 
@@ -289,13 +362,27 @@ class App:
         core.save_config(self.cfg)
 
     # ---------- kirim pesan ----------
+    def on_send_btn(self):
+        self.stop_reply() if self.busy else self.send()
+
+    def set_busy(self, b):
+        self.busy = b
+        if b:
+            self.send_btn.set("Berhenti ■", "danger")
+        else:
+            self.send_btn.set("Kirim", "primary")
+
+    def p(self, ctl, *item):
+        """Kirim update ke UI hanya jika proses ini belum dihentikan."""
+        if not ctl.stop:
+            self.post(*item)
+
     def send(self, event=None):
         teks = self.entry.get().strip()
         if not teks or self.busy or not self.ready:
             return
         self.entry.delete(0, "end")
-        self.append("\nKamu: ", "user_name")
-        self.append(teks + "\n")
+        self.add_bubble("user", "Kamu", teks)
         cfg = self.cfg
 
         if self.asleep:
@@ -308,10 +395,9 @@ class App:
             return self.quit_app()
         if core.cocok(teks, cfg["kata_tidur"]):
             return self.go_sleep()
-        low = teks.lower()
-        if low.startswith("ingat:") and teks[6:].strip():
+        if teks.lower().startswith("ingat:") and teks[6:].strip():
             core.tambah_skill("Ingatan", teks[6:].strip())
-            self.append(f"{cfg['nama_ai']}: Oke, aku ingat itu. 🧠\n", "ai_name")
+            self.add_bubble("ai", cfg["nama_ai"], "Oke, aku ingat itu. 🧠")
             return
         if RE_CEK.search(teks):
             return self.aksi_cek()
@@ -336,26 +422,17 @@ class App:
         else:
             threading.Thread(target=self.reply, args=(teks, paksa, None, ctl), daemon=True).start()
 
-    def on_send_btn(self):
-        self.stop_reply() if self.busy else self.send()
-
-    def set_busy(self, b):
-        self.busy = b
-        if b:
-            self.send_btn.config(text="Berhenti ■", bg="#d9534f")
-        else:
-            self.send_btn.config(text="Kirim", bg=ACCENT)
-
-    def p(self, ctl, *item):
-        """Kirim update ke UI hanya jika proses ini belum dihentikan."""
-        if not ctl.stop:
-            self.post(*item)
-
     def stop_reply(self):
         if not self.busy or self.ctl is None or self.ctl.stop:
             return
         self.ctl.batal()
-        self.append("\n(dihentikan)\n", "sys")
+        self._tok = []
+        if self.cur_bubble is not None:
+            self.cur_bubble.append("\n(dihentikan)" if self.cur_bubble.get_text() else "(dihentikan)", "pikir")
+            self.cur_bubble.relayout()
+            self.cur_bubble = None
+        else:
+            self.append("(dihentikan)\n", "sys")
         self.status_lbl.config(text="")
         self.hide_bar()
         self.set_busy(False)
@@ -416,7 +493,7 @@ class App:
             core.save_memory(self.history)
             self.speak(penuh)
         except Exception as e:
-            self.p(ctl, "say", f"\n[Gagal menjawab: {e}]", "sys")
+            self.p(ctl, "say", f"\n[Gagal menjawab: {e}]\n", "sys")
         self.p(ctl, "end")
 
     def generate(self, msgs, brain, imgs=None, ctl=None):
@@ -437,11 +514,13 @@ class App:
 
     # ---------- keamanan ----------
     def menu_keamanan(self):
-        m = tk.Menu(self.root, tearoff=0, bg=PANEL, fg=FG, activebackground=ACCENT)
+        m = tk.Menu(self.root, tearoff=0, bg=C["bg_surface"], fg=C["text_primary"], activebackground=C["accent_primary"],
+                    activeforeground="#07101f", bd=0, relief="flat", font=(FONT, 9))
         m.add_command(label="Periksa laptop sekarang", command=self.aksi_cek)
         m.add_command(label="Scan virus Defender (Quick Scan)", command=self.aksi_defender)
-        m.add_command(label="Saran meningkatkan keamanan", command=lambda: self.append("\n" + security.CHECKLIST + "\n", "rep"))
-        m.tk_popup(self.sec_btn.winfo_rootx(), self.sec_btn.winfo_rooty() + self.sec_btn.winfo_height())
+        m.add_command(label="Saran meningkatkan keamanan",
+                      command=lambda: self.append("\n" + security.CHECKLIST + "\n", "rep"))
+        m.tk_popup(*self.header.button_pos("sec"))
 
     def aksi_cek(self):
         if self.busy or self.asleep:
@@ -491,74 +570,104 @@ class App:
         if messagebox.askyesno("Hapus ingatan", "Hapus semua riwayat percakapan?"):
             self.history.clear()
             core.save_memory(self.history)
-            self.append("\n(riwayat percakapan dihapus)\n", "sys")
+            self.clear_chat()
+            self.greet()
 
     def open_settings(self):
+        c = self.cfg
         w = tk.Toplevel(self.root)
-        w.title("Pengaturan")
-        w.configure(bg=BG)
-        w.geometry("580x660")
+        w.title(f"Pengaturan — {c['nama_ai']}")
+        w.geometry("640x720")
+        w.minsize(560, 600)
+        w.configure(bg=C["bg_main"])
         w.transient(self.root)
-        nb = ttk.Notebook(w)
-        nb.pack(fill="both", expand=True, padx=8, pady=(8, 0))
+        T.set_icon(w)
+        T.dark_titlebar(w)
+
+        top = tk.Frame(w, bg=C["bg_main"])
+        top.pack(fill="x", padx=14, pady=(12, 0))
+        if T.HAS_PIL:
+            try:
+                w._logo = T.ImageTk.PhotoImage(T.Image.open(T.asset("logo_png")).resize((26, 26), T.Image.Resampling.LANCZOS))
+                tk.Label(top, image=w._logo, bg=C["bg_main"], bd=0).pack(side="left", padx=(0, 8))
+            except Exception:
+                pass
+        tk.Label(top, text=f"Pengaturan {c['nama_ai']}", bg=C["bg_main"], fg=C["text_primary"],
+                 font=(FONT, 11, "bold")).pack(side="left")
+
+        nb = ttk.Notebook(w, style="Hoshicorn.TNotebook")
+        nb.pack(fill="both", expand=True, padx=12, pady=(10, 6))
 
         def tab(name):
-            f = tk.Frame(nb, bg=BG)
+            f = tk.Frame(nb, bg=C["bg_surface"], padx=14, pady=10, highlightbackground=C["border"], highlightthickness=1)
             nb.add(f, text=name)
             return f
 
         def lbl(p, t, muted=False):
-            tk.Label(p, text=t, bg=BG, fg=MUTED if muted else FG, anchor="w", justify="left",
-                     wraplength=520).pack(fill="x", padx=12, pady=(10, 2))
+            tk.Label(p, text=t, bg=C["bg_surface"], fg=C["text_secondary"], anchor="w", justify="left", wraplength=540,
+                     font=(FONT, 9)).pack(fill="x", pady=(8, 2))
 
         def ent(p, val, show=""):
-            e = tk.Entry(p, bg=PANEL, fg=FG, relief="flat", insertbackground=FG, show=show)
+            e = tk.Entry(p, bg=C["bg_input"], fg=C["text_primary"], insertbackground=C["accent_ice"], relief="flat",
+                         font=(FONT, 10), highlightbackground=C["border"], highlightcolor=C["accent_primary"],
+                         highlightthickness=1, show=show)
             e.insert(0, val)
-            e.pack(fill="x", padx=12, ipady=5)
+            e.pack(fill="x", ipady=5)
             return e
 
         def chk(p, text, var):
-            tk.Checkbutton(p, text=text, variable=var, bg=BG, fg=FG, selectcolor=PANEL, activebackground=BG,
-                           activeforeground=FG, anchor="w").pack(fill="x", padx=12, pady=1)
+            tk.Checkbutton(p, text=text, variable=var, bg=C["bg_surface"], fg=C["text_primary"], selectcolor=C["bg_input"],
+                           activebackground=C["bg_surface"], activeforeground=C["accent_ice"], anchor="w",
+                           font=(FONT, 9), bd=0, highlightthickness=0).pack(fill="x", pady=1)
 
-        c = self.cfg
+        def combo(p, values, val, state="readonly"):
+            cb = ttk.Combobox(p, values=values, state=state, style="Hoshicorn.TCombobox")
+            cb.set(val)
+            cb.pack(fill="x")
+            return cb
+
+        def textbox(p, h, val=""):
+            t = tk.Text(p, height=h, wrap="word", bg=C["bg_input"], fg=C["text_primary"], relief="flat", font=(FONT, 9),
+                        insertbackground=C["accent_ice"], highlightbackground=C["border"], highlightcolor=C["accent_primary"],
+                        highlightthickness=1, padx=6, pady=4)
+            t.insert("1.0", val)
+            t.pack(fill="x")
+            return t
+
         # --- Umum
         t = tab("Umum")
         lbl(t, "Nama AI"); nama_ai = ent(t, c["nama_ai"])
         lbl(t, "Namamu"); nama_user = ent(t, c.get("nama_pengguna", ""))
         lbl(t, "Kalimat sapaan saat menyala"); sapaan = ent(t, c["sapaan"])
-        lbl(t, "Kepribadian AI")
-        persona = tk.Text(t, height=6, wrap="word", bg=PANEL, fg=FG, relief="flat", insertbackground=FG)
-        persona.insert("1.0", c["persona"]); persona.pack(fill="x", padx=12)
+        lbl(t, "Kepribadian AI"); persona = textbox(t, 4, c["persona"])
         lbl(t, "Kata untuk menidurkan AI (pisahkan koma)"); k_tidur = ent(t, ", ".join(c["kata_tidur"]))
         lbl(t, "Kata untuk membangunkan AI"); k_bangun = ent(t, ", ".join(c["kata_bangun"]))
         lbl(t, "Kata untuk menutup aplikasi sepenuhnya"); k_mati = ent(t, ", ".join(c["kata_matikan"]))
         v_suara = tk.BooleanVar(value=c.get("suara", False))
+        tk.Frame(t, bg=C["bg_surface"], height=6).pack()
         chk(t, "Suara AI (membaca jawaban)", v_suara)
 
         # --- Otak
         t = tab("Otak")
-        lbl(t, "Mode respons: cepat = ngobrol santai & singkat | seimbang = bawaan | "
-               "pintar = berpikir panjang (paling lambat)")
-        mode = ttk.Combobox(t, values=["cepat", "seimbang", "pintar"], state="readonly")
-        mode.set(c.get("mode_respons", "seimbang")); mode.pack(fill="x", padx=12)
-        lbl(t, "Model lokal untuk ngobrol (contoh: qwen3:1.7b = cepat, qwen3:4b, qwen3:8b = pintar)")
-        model = ttk.Combobox(t, values=core.daftar_model()); model.set(c["model"]); model.pack(fill="x", padx=12)
+        lbl(t, "Mode respons: cepat = singkat & santai | seimbang = bawaan | pintar = berpikir panjang (paling lambat)")
+        mode = combo(t, ["cepat", "seimbang", "pintar"], c.get("mode_respons", "seimbang"))
+        lbl(t, "Model lokal untuk ngobrol (mis. qwen3:1.7b = cepat, qwen3:4b-instruct, qwen3:8b = pintar)")
+        model = combo(t, core.daftar_model(), c["model"], state="normal")
         lbl(t, "Model lokal untuk mode 'pintar' / berpikir (mis. qwen3:4b-thinking). Kosongkan untuk memakai model di atas")
         pintar = ent(t, c.get("model_pintar", ""))
-        lbl(t, "Model lokal untuk melihat layar (harus mendukung gambar, mis. gemma3:4b, qwen2.5vl:3b)")
+        lbl(t, "Model lokal untuk melihat layar (harus mendukung gambar: gemma3:4b, qwen2.5vl:3b)")
         visi = ent(t, c.get("model_visi", "gemma3:4b"))
         v_pikir = tk.BooleanVar(value=c.get("tampilkan_pikiran", False))
         v_cari = tk.BooleanVar(value=c.get("cari_otomatis", True))
-        lbl(t, "")
+        tk.Frame(t, bg=C["bg_surface"], height=8).pack()
         chk(t, "Tampilkan proses berpikir (hanya mode 'pintar')", v_pikir)
         chk(t, "Cari internet otomatis saat perlu", v_cari)
 
         # --- Cloud
         t = tab("Cloud")
-        lbl(t, "Sambungkan ke AI di internet. Butuh API key dari akun developer masing-masing (bukan langganan chat "
-               "biasa) dan biaya dihitung per pemakaian. Pesan (dan tangkapan layar jika dipakai) dikirim ke server "
-               "mereka. Key disimpan di file config laptop ini, jangan dibagikan.", muted=True)
+        lbl(t, "Sambungkan ke AI di internet. API key dari akun developer masing-masing (bukan langganan chat biasa), "
+               "biaya per pemakaian. Pesan (dan tangkapan layar jika dipakai) dikirim ke server mereka. Key disimpan "
+               "lokal di laptop ini.")
         keys, models = {}, {}
         for k, nm in (("claude", "Claude (Anthropic)"), ("chatgpt", "ChatGPT (OpenAI)"), ("gemini", "Gemini (Google)")):
             lbl(t, f"{nm}: API key")
@@ -569,32 +678,30 @@ class App:
         # --- Keamanan
         t = tab("Keamanan")
         v_pantau = tk.BooleanVar(value=c.get("pantau_keamanan", False))
-        lbl(t, "Pemantau latar belakang memeriksa proses, koneksi jaringan, startup, dan deteksi Defender secara "
-               "berkala, lalu memberi peringatan HANYA jika ada temuan baru. Ia hanya membaca, tidak mengubah apa pun.",
-            muted=True)
+        lbl(t, "Pemantau latar belakang memeriksa proses, jaringan, startup, dan Defender secara berkala, lalu memberi "
+               "peringatan hanya jika ada temuan baru. Ia hanya membaca, tidak mengubah apa pun.")
         chk(t, "Aktifkan pemantau keamanan otomatis", v_pantau)
         lbl(t, "Periksa setiap berapa menit"); interval = ent(t, str(c.get("interval_pantau_menit", 15)))
-        tk.Button(t, text="Periksa laptop sekarang", command=lambda: (w.destroy(), self.aksi_cek()), bg=PANEL, fg=FG,
-                  relief="flat", padx=12, pady=6).pack(anchor="w", padx=12, pady=14)
+        tk.Frame(t, bg=C["bg_surface"], height=10).pack()
+        T.RButton(t, "Periksa laptop sekarang", lambda: (w.destroy(), self.aksi_cek())).pack(anchor="w")
 
         # --- Skill
         t = tab("Skill")
-        lbl(t, "Skill = pengetahuan/aturan tambahan yang selalu diingat AI. Contoh: 'Kalau aku tanya coding, jawab "
-               "dengan contoh Python' atau 'Aku kuliah jurusan Informatika semester 3'. Kamu juga bisa mengetik "
-               "'ingat: ...' langsung di chat.", muted=True)
-        lb = tk.Listbox(t, height=7, bg=PANEL, fg=FG, relief="flat", selectbackground=ACCENT, exportselection=False)
-        lb.pack(fill="x", padx=12, pady=4)
+        lbl(t, "Skill = pengetahuan/aturan tambahan yang selalu diingat AI. Contoh: 'Kalau aku tanya coding, jawab dengan "
+               "contoh Python'. Kamu juga bisa mengetik 'ingat: ...' langsung di chat.")
+        lb = tk.Listbox(t, height=6, bg=C["bg_input"], fg=C["text_primary"], relief="flat", selectbackground=C["accent_primary"],
+                        selectforeground="#07101f", exportselection=False, highlightbackground=C["border"],
+                        highlightthickness=1, font=(FONT, 9), activestyle="none")
+        lb.pack(fill="x", pady=(4, 4))
         skills = core.load_skills()
 
         def refresh():
             lb.delete(0, "end")
             for s in skills:
-                lb.insert("end", f"{s['nama']}: {s['isi'][:70]}")
+                lb.insert("end", f"{s['nama']}: {s['isi'][:80]}")
         refresh()
         lbl(t, "Nama skill"); s_nama = ent(t, "")
-        lbl(t, "Isi / instruksi")
-        s_isi = tk.Text(t, height=3, wrap="word", bg=PANEL, fg=FG, relief="flat", insertbackground=FG)
-        s_isi.pack(fill="x", padx=12)
+        lbl(t, "Isi / instruksi"); s_isi = textbox(t, 3)
 
         def tambah():
             n, i = s_nama.get().strip(), s_isi.get("1.0", "end").strip()
@@ -607,9 +714,9 @@ class App:
             for idx in reversed(lb.curselection()):
                 skills.pop(idx)
             core.save_skills(skills); refresh()
-        row = tk.Frame(t, bg=BG); row.pack(anchor="w", padx=12, pady=8)
-        tk.Button(row, text="Tambah", command=tambah, bg=ACCENT, fg="white", relief="flat", padx=14).pack(side="left")
-        tk.Button(row, text="Hapus terpilih", command=hapus, bg=PANEL, fg=FG, relief="flat", padx=14).pack(side="left", padx=8)
+        row = tk.Frame(t, bg=C["bg_surface"]); row.pack(anchor="w", pady=10)
+        T.RButton(row, "Tambah", tambah, kind="primary").pack(side="left", padx=(0, 8))
+        T.RButton(row, "Hapus terpilih", hapus).pack(side="left")
 
         def simpan():
             baru = model.get().strip() or c["model"]
@@ -618,24 +725,28 @@ class App:
                 iv = max(1, int(interval.get()))
             except ValueError:
                 iv = 15
-            c.update(nama_ai=nama_ai.get().strip() or "Nova", nama_pengguna=nama_user.get().strip(),
+            c.update(nama_ai=nama_ai.get().strip() or "Hoshicorn", nama_pengguna=nama_user.get().strip(),
                      sapaan=sapaan.get().strip() or "Selamat datang kembali", persona=persona.get("1.0", "end").strip(),
                      kata_tidur=csv(k_tidur.get(), c["kata_tidur"]), kata_bangun=csv(k_bangun.get(), c["kata_bangun"]),
                      kata_matikan=csv(k_mati.get(), c["kata_matikan"]), suara=v_suara.get(),
-                     mode_respons=mode.get(), model=baru, model_pintar=pintar.get().strip(), model_visi=visi.get().strip() or "gemma3:4b",
-                     tampilkan_pikiran=v_pikir.get(), cari_otomatis=v_cari.get(),
-                     pantau_keamanan=v_pantau.get(), interval_pantau_menit=iv)
+                     mode_respons=mode.get(), model=baru, model_pintar=pintar.get().strip(),
+                     model_visi=visi.get().strip() or "gemma3:4b", tampilkan_pikiran=v_pikir.get(),
+                     cari_otomatis=v_cari.get(), pantau_keamanan=v_pantau.get(), interval_pantau_menit=iv)
             for k in keys:
                 c["api_keys"][k] = keys[k].get().strip()
                 c["model_cloud"][k] = models[k].get().strip() or c["model_cloud"][k]
             core.save_config(c)
-            self.title_lbl.config(text=c["nama_ai"])
+            self.header.set_title(c["nama_ai"])
+            self.root.title(c["nama_ai"])
+            self.entry.set_placeholder(f"Ketik pesan untuk {c['nama_ai']}...")
             w.destroy()
             if ganti and not core.model_tersedia(baru):
                 self.ready = False
                 threading.Thread(target=self.setup_model, daemon=True).start()
 
-        tk.Button(w, text="Simpan", command=simpan, bg=ACCENT, fg="white", relief="flat", padx=24, pady=6).pack(pady=10)
+        footer = tk.Frame(w, bg=C["bg_main"])
+        footer.pack(fill="x", pady=(2, 12))
+        T.RButton(footer, "Simpan", simpan, kind="primary", padx=26, pady=9).pack()
 
     def setup_model(self):
         try:

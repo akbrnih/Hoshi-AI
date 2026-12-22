@@ -1,6 +1,6 @@
 ; Skrip Inno Setup: membuat AILokal-Setup.exe
-#define AppName "AI Lokal"
-#define AppVersion "1.1.1"
+#define AppName "Hoshicorn"
+#define AppVersion "1.2.0"
 
 [Setup]
 AppId={{B7C1F3A2-5E4D-4C8B-9A61-2D7E0F4A9C11}
@@ -14,6 +14,7 @@ OutputBaseFilename=AILokal-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=assets\hoshicorn_logo.ico
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\AILokal.exe
 AppMutex=AILokalMutex
@@ -28,9 +29,9 @@ Name: "autostart"; Description: "Jalankan AI otomatis saat laptop menyala"; Flag
 Source: "dist\AILokal\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{group}\AI Lokal"; Filename: "{app}\AILokal.exe"
-Name: "{autodesktop}\AI Lokal"; Filename: "{app}\AILokal.exe"; Tasks: desktopicon
-Name: "{userstartup}\AI Lokal"; Filename: "{app}\AILokal.exe"; Tasks: autostart
+Name: "{group}\Hoshicorn"; Filename: "{app}\AILokal.exe"
+Name: "{autodesktop}\Hoshicorn"; Filename: "{app}\AILokal.exe"; Tasks: desktopicon
+Name: "{userstartup}\Hoshicorn"; Filename: "{app}\AILokal.exe"; Tasks: autostart
 
 [Run]
-Filename: "{app}\AILokal.exe"; Description: "Jalankan AI Lokal sekarang"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\AILokal.exe"; Description: "Jalankan Hoshicorn sekarang"; Flags: nowait postinstall skipifsilent
