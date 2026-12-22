@@ -1,0 +1,61 @@
+name: Build installer Windows
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cek kelengkapan file
+        shell: pwsh
+        run: |
+          $perlu = @("gui.py","core.py","security.py","ui_theme.py","theme.json","default_config.json",
+                     "installer.iss","requirements.txt",
+                     "assets/hoshicorn_logo.ico","assets/hoshicorn_logo.png","assets/hoshicorn_header_bg.png")
+          $hilang = $perlu | Where-Object { -not (Test-Path $_) }
+          if ($hilang) {
+            Write-Host "::error title=File belum ada di repository::$($hilang -join ', ')"
+            Write-Host "File yang terlihat di repository:"
+            Get-ChildItem -Recurse -File -Name | Where-Object { $_ -notlike ".git*" } | Select-Object -First 60
+            exit 1
+          }
+          Write-Host "Semua file lengkap."
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pasang dependensi
+        run: pip install -r requirements.txt
+
+      - name: Bangun aplikasi (PyInstaller)
+        shell: pwsh
+        run: |
+          $a = @("--noconsole","--noconfirm","--name","AILokal",
+                 "--add-data","default_config.json;.","--add-data","theme.json;.","--add-data","assets;assets",
+                 "--icon","assets/hoshicorn_logo.ico",
+                 "--collect-all","ddgs","--hidden-import","pyttsx3.drivers.sapi5")
+          $ada = python -c "import importlib.util as u; print(u.find_spec('primp') is not None)"
+          if ($ada -eq "True") { $a += @("--collect-all","primp") }
+          pyinstaller @a gui.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (-not (Test-Path "dist/AILokal/AILokal.exe")) { Write-Host "::error::AILokal.exe tidak terbentuk"; exit 1 }
+
+      - name: Siapkan Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Buat installer
+        shell: pwsh
+        run: |
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AILokal-Setup
+          path: output/AILokal-Setup.exe
