@@ -15,7 +15,6 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=assets\hoshicorn_logo.ico
-ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\AILokal.exe
 AppMutex=AILokalMutex
 CloseApplications=yes
