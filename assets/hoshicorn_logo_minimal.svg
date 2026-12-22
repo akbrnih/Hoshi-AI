@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="hornGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#c9e2ff"/>
+      <stop offset="55%" stop-color="#5a88c6"/>
+      <stop offset="100%" stop-color="#1b2d52"/>
+    </linearGradient>
+    <linearGradient id="starGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="50%" stop-color="#b4dcff"/>
+      <stop offset="100%" stop-color="#5c9eff"/>
+    </linearGradient>
+  </defs>
+  <!-- Latar lingkaran biru malam -->
+  <circle cx="128" cy="128" r="118" fill="#0d1526" stroke="#7ab6ff" stroke-width="3" stroke-opacity="0.7"/>
+  <circle cx="128" cy="128" r="102" fill="none" stroke="#9ecbff" stroke-width="1.5" stroke-dasharray="4 6" stroke-opacity="0.5"/>
+  <!-- Tanduk Capricorn simetris -->
+  <path d="M116 118 C108 62, 46 58, 42 106 C39 140, 72 156, 86 140 C72 138, 62 124, 65 106 C69 84, 98 86, 106 118 Z" fill="url(#hornGrad)"/>
+  <path d="M140 118 C148 62, 210 58, 214 106 C217 140, 184 156, 170 140 C184 138, 194 124, 191 106 C187 84, 158 86, 150 118 Z" fill="url(#hornGrad)"/>
+  <!-- Bintang berlian 4 sisi di tengah -->
+  <polygon points="128,72 140,116 184,128 140,140 128,184 116,140 72,128 116,116" fill="url(#starGrad)"/>
+  <!-- Bandul berlian bawah -->
+  <polygon points="128,192 138,208 128,224 118,208" fill="#a8d1ff" stroke="#e4f2ff" stroke-width="1"/>
+</svg>
