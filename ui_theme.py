@@ -42,18 +42,29 @@ def round_rect(cv, x1, y1, x2, y2, r, **kw):
 
 
 def dark_titlebar(win):
-    """Title bar gelap di Windows 10/11 (sesuai mockup)."""
+    """Title bar gelap di Windows 10/11 (sesuai mockup). Dicoba lagi setelah jendela tampil."""
     if sys.platform != "win32":
         return
-    try:
-        import ctypes
-        win.update_idletasks()
-        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
-        v = ctypes.c_int(1)
-        for attr in (20, 19):
-            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), 4)
-    except Exception:
-        pass
+
+    def apply():
+        try:
+            import ctypes
+            u = ctypes.windll.user32
+            u.GetAncestor.argtypes, u.GetAncestor.restype = [ctypes.c_void_p, ctypes.c_uint], ctypes.c_void_p
+            win.update_idletasks()
+            child = win.winfo_id()
+            hwnd = u.GetAncestor(child, 2) or child  # jendela induk (GA_ROOT)
+            v = ctypes.c_int(1)
+            for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 1903+/Win11, lalu versi lama)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(hwnd), attr, ctypes.byref(v), 4)
+            u.SetWindowPos(ctypes.c_void_p(hwnd), None, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)  # paksa gambar ulang
+        except Exception:
+            pass
+    for ms in (60, 500):
+        try:
+            win.after(ms, apply)
+        except Exception:
+            pass
 
 
 def set_icon(win):

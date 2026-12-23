@@ -27,7 +27,7 @@
     "small_size": 9
   },
   "assets": {
-    "icon_ico": "assets/hoshicorn_logo.ico",
+    "icon_ico": "assets/hoshicorn_icon.ico",
     "logo_png": "assets/hoshicorn_logo.png",
     "header_bg_png": "assets/hoshicorn_header_bg.png"
   }

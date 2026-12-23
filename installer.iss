@@ -1,6 +1,6 @@
 ; Skrip Inno Setup: membuat AILokal-Setup.exe
 #define AppName "Hoshicorn"
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.0"
 
 [Setup]
 AppId={{B7C1F3A2-5E4D-4C8B-9A61-2D7E0F4A9C11}
@@ -14,7 +14,7 @@ OutputBaseFilename=AILokal-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-SetupIconFile=assets\hoshicorn_logo.ico
+SetupIconFile=assets\hoshicorn_icon.ico
 UninstallDisplayIcon={app}\AILokal.exe
 AppMutex=AILokalMutex
 CloseApplications=yes

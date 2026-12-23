@@ -1,8 +1,8 @@
 {
-  "nama_ai": "Nova",
+  "nama_ai": "Hoshicorn",
   "nama_pengguna": "",
   "sapaan": "Selamat datang kembali",
-  "persona": "Kamu adalah Nova, asisten pribadi yang ramah, santai, dan cerdas. Kamu berbicara dalam bahasa Indonesia yang natural. Jawabanmu jelas, ringkas, dan jujur. Jika tidak tahu, katakan tidak tahu.",
+  "persona": "Kamu adalah Hoshicorn, asisten pribadi yang ramah, santai, dan cerdas. Kamu berbicara dalam bahasa Indonesia yang natural. Jawabanmu jelas, ringkas, dan jujur. Jika tidak tahu, katakan tidak tahu.",
   "model": "qwen3:4b-instruct",
   "model_pintar": "qwen3:4b-thinking",
   "model_visi": "gemma3:4b",
@@ -12,11 +12,40 @@
   "cari_otomatis": true,
   "jumlah_hasil_cari": 4,
   "otak": "lokal",
-  "api_keys": {"claude": "", "gemini": "", "chatgpt": ""},
-  "model_cloud": {"claude": "claude-sonnet-5-5", "gemini": "gemini-3.5-flash", "chatgpt": "gpt-6.2-sol"},
+  "api_keys": {
+    "claude": "",
+    "gemini": "",
+    "chatgpt": ""
+  },
+  "model_cloud": {
+    "claude": "claude-sonnet-5-5",
+    "gemini": "gemini-3.5-flash",
+    "chatgpt": "gpt-6.2-sol"
+  },
   "pantau_keamanan": false,
   "interval_pantau_menit": 15,
-  "kata_tidur": ["selamat tidur", "tidur dulu", "istirahat dulu", "tidurlah"],
-  "kata_bangun": ["bangun", "ayo bangun", "wake up"],
-  "kata_matikan": ["matikan diri", "tutup aplikasi", "selamat tinggal", "matikan ai"]
+  "kata_tidur": [
+    "selamat tidur",
+    "tidur dulu",
+    "istirahat dulu",
+    "tidurlah"
+  ],
+  "kata_bangun": [
+    "bangun",
+    "ayo bangun",
+    "wake up"
+  ],
+  "kata_matikan": [
+    "matikan diri",
+    "tutup aplikasi",
+    "selamat tinggal",
+    "matikan ai"
+  ],
+  "maskot_tampil": true,
+  "maskot_tinggi": 400,
+  "maskot_di_atas": true,
+  "maskot_mode": "halus",
+  "maskot_anim": "otomatis",
+  "maskot_x": null,
+  "maskot_y": null
 }

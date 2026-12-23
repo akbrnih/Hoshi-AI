@@ -8,6 +8,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 import core
+import mascot
 import security
 import ui_theme as T
 from ui_theme import C, FONT
@@ -36,6 +37,8 @@ class App:
         self.asleep = False
         self.consent_screen = False
         self.ctl = None
+        self.mascot = None
+        self._spoke = False
         self.bubbles = []
         self.cur_bubble = None
         self._tok = []
@@ -54,9 +57,10 @@ class App:
         self.build_bottom()  # dipasang sebelum body agar input selalu terlihat
         self.build_body()
 
-        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.protocol("WM_DELETE_WINDOW", self.on_close_button)
         root.bind("<Escape>", lambda e: self.stop_reply())
         root.after(100, self.poll)
+        root.after(300, self.start_mascot)
         threading.Thread(target=self.setup, daemon=True).start()
         threading.Thread(target=self.net_loop, daemon=True).start()
         threading.Thread(target=self.monitor_loop, daemon=True).start()
@@ -186,6 +190,9 @@ class App:
         if not self._tok or self.cur_bubble is None:
             self._tok = []
             return
+        if self._tok and not self._spoke and any(k == "jawab" for k, _ in self._tok):
+            self._spoke = True
+            self.mascot_state("bicara")
         for kind, t in self._tok:
             if kind == "jawab" and self._last_kind == "pikir":
                 self.cur_bubble.append("\n", "pikir")
@@ -257,6 +264,63 @@ class App:
             pass
         self.flush_tokens()
         self.root.after(50, self.poll)
+
+    # ---------- maskot desktop ----------
+    def start_mascot(self):
+        try:
+            if self.mascot is None:
+                self.mascot = mascot.Mascot(self)
+            if self.cfg.get("maskot_tampil", True):
+                self.mascot.show()
+                self.mascot_state(None)
+        except Exception as e:
+            self.mascot = None
+            self.append(f"(Maskot tidak bisa dimuat: {e})\n", "sys")
+
+    def mascot_state(self, state):
+        """state=None -> pilih otomatis dari keadaan sekarang (tidur / diam)."""
+        if self.mascot is None:
+            return
+        try:
+            self.mascot.set_state(state or ("tidur" if self.asleep else "idle"))
+        except Exception:
+            pass
+
+    def apply_mascot_settings(self, mode_berubah):
+        try:
+            if self.mascot is None:
+                if self.cfg.get("maskot_tampil", True):
+                    self.start_mascot()
+                return
+            if mode_berubah:
+                self.mascot.rebuild()
+            if self.cfg.get("maskot_tampil", True):
+                self.mascot.show()
+            else:
+                self.mascot.hide()
+        except Exception as e:
+            self.append(f"(Maskot bermasalah: {e})\n", "sys")
+
+    def show_chat(self):
+        r = self.root
+        r.deiconify()
+        if r.state() == "iconic":
+            r.state("normal")
+        r.lift()
+        r.attributes("-topmost", True)
+        r.after(250, lambda: r.attributes("-topmost", False))
+        r.focus_force()
+        self.entry.focus()
+
+    def quit_now(self):
+        self.on_close()
+
+    def on_close_button(self):
+        """Tombol X: bila maskot tampil, cukup sembunyikan chat (buka lagi lewat klik kanan maskot)."""
+        if self.mascot is not None and self.mascot.visible:
+            self.root.withdraw()
+        else:
+            self.on_close()
 
     # ---------- setup & loop latar ----------
     def setup(self):
@@ -335,6 +399,7 @@ class App:
     # ---------- tidur / bangun / keluar ----------
     def go_sleep(self):
         self.asleep = True
+        self.mascot_state(None)
         self.add_bubble("ai", self.cfg["nama_ai"], "Selamat tidur 💤 Aku istirahat dulu. Ketik 'bangun' kalau butuh aku lagi.")
         self.speak("Selamat tidur")
         self.header.set_badge("💤 Tidur", C["text_secondary"])
@@ -342,7 +407,9 @@ class App:
 
     def wake(self):
         self.asleep = False
+        self.mascot_state(None)
         self.header.set_badge("memeriksa...", C["text_secondary"])
+        threading.Thread(target=lambda: self.post("net", core.online()), daemon=True).start()
         self.greet(bangun=True)
         threading.Thread(target=core.warmup, args=(self.cfg,), daemon=True).start()
 
@@ -367,10 +434,12 @@ class App:
 
     def set_busy(self, b):
         self.busy = b
+        self._spoke = False
         if b:
             self.send_btn.set("Berhenti ■", "danger")
         else:
             self.send_btn.set("Kirim", "primary")
+        self.mascot_state("berpikir" if b else None)
 
     def p(self, ctl, *item):
         """Kirim update ke UI hanya jika proses ini belum dihentikan."""
@@ -646,6 +715,10 @@ class App:
         v_suara = tk.BooleanVar(value=c.get("suara", False))
         tk.Frame(t, bg=C["bg_surface"], height=6).pack()
         chk(t, "Suara AI (membaca jawaban)", v_suara)
+        v_maskot = tk.BooleanVar(value=c.get("maskot_tampil", True))
+        chk(t, "Tampilkan maskot di desktop", v_maskot)
+        lbl(t, "Mode tampilan maskot: halus (tepi mulus) atau kompatibel (jika maskot tidak muncul / berkedip)")
+        m_mode = combo(t, ["halus", "kompatibel"], c.get("maskot_mode", "halus"))
 
         # --- Otak
         t = tab("Otak")
@@ -725,6 +798,8 @@ class App:
                 iv = max(1, int(interval.get()))
             except ValueError:
                 iv = 15
+            mode_lama = c.get("maskot_mode", "halus")
+            c.update(maskot_tampil=v_maskot.get(), maskot_mode=m_mode.get())
             c.update(nama_ai=nama_ai.get().strip() or "Hoshicorn", nama_pengguna=nama_user.get().strip(),
                      sapaan=sapaan.get().strip() or "Selamat datang kembali", persona=persona.get("1.0", "end").strip(),
                      kata_tidur=csv(k_tidur.get(), c["kata_tidur"]), kata_bangun=csv(k_bangun.get(), c["kata_bangun"]),
@@ -740,6 +815,7 @@ class App:
             self.root.title(c["nama_ai"])
             self.entry.set_placeholder(f"Ketik pesan untuk {c['nama_ai']}...")
             w.destroy()
+            self.apply_mascot_settings(c["maskot_mode"] != mode_lama)
             if ganti and not core.model_tersedia(baru):
                 self.ready = False
                 threading.Thread(target=self.setup_model, daemon=True).start()
@@ -768,6 +844,11 @@ class App:
             core.unload_model(self.cfg)
         except Exception:
             pass
+        try:
+            if self.mascot is not None:
+                self.mascot.destroy()
+        except Exception:
+            pass
         self.root.destroy()
 
 
@@ -784,6 +865,12 @@ def single_instance():
 def main():
     if not single_instance():
         return
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Hoshicorn.AILokal")
+        except Exception:
+            pass
     root = tk.Tk()
     App(root)
     root.mainloop()
