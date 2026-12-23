@@ -12,9 +12,10 @@ jobs:
       - name: Cek kelengkapan file
         shell: pwsh
         run: |
-          $perlu = @("gui.py","core.py","security.py","ui_theme.py","theme.json","default_config.json",
+          $perlu = @("gui.py","core.py","security.py","ui_theme.py","mascot.py","theme.json","default_config.json",
                      "installer.iss","requirements.txt",
-                     "assets/hoshicorn_logo.ico","assets/hoshicorn_logo.png","assets/hoshicorn_header_bg.png")
+                     "assets/hoshicorn_icon.ico","assets/hoshicorn_chibi.png","assets/hoshicorn_logo.png",
+                     "assets/hoshicorn_header_bg.png","assets/animasi/berpikir.zip")
           $hilang = $perlu | Where-Object { -not (Test-Path $_) }
           if ($hilang) {
             Write-Host "::error title=File belum ada di repository::$($hilang -join ', ')"
@@ -36,7 +37,7 @@ jobs:
         run: |
           $a = @("--noconsole","--noconfirm","--name","AILokal",
                  "--add-data","default_config.json;.","--add-data","theme.json;.","--add-data","assets;assets",
-                 "--icon","assets/hoshicorn_logo.ico",
+                 "--icon","assets/hoshicorn_icon.ico",
                  "--collect-all","ddgs","--hidden-import","pyttsx3.drivers.sapi5")
           $ada = python -c "import importlib.util as u; print(u.find_spec('primp') is not None)"
           if ($ada -eq "True") { $a += @("--collect-all","primp") }
