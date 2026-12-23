@@ -12,7 +12,7 @@ jobs:
       - name: Cek kelengkapan file
         shell: pwsh
         run: |
-          $perlu = @("gui.py","core.py","security.py","ui_theme.py","mascot.py","theme.json","default_config.json",
+          $perlu = @("gui.py","core.py","security.py","ui_theme.py","mascot.py","awan.py","theme.json","default_config.json",
                      "installer.iss","requirements.txt",
                      "assets/hoshicorn_icon.ico","assets/hoshicorn_chibi.png","assets/hoshicorn_logo.png",
                      "assets/hoshicorn_header_bg.png","assets/animasi/berpikir.zip")
