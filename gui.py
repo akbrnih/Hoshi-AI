@@ -39,6 +39,8 @@ class App:
         self.ctl = None
         self.mascot = None
         self._spoke = False
+        self.from_cloud = False
+        self._tts = None
         self.bubbles = []
         self.cur_bubble = None
         self._tok = []
@@ -148,6 +150,8 @@ class App:
         self.chat.config(state="disabled")
         b.relayout(self.maxw())
         self.bubbles.append(b)
+        if role == "ai" and text and self.from_cloud:
+            self.mascot.cloud.say(text)
         self.chat.see("end")
         return b
 
@@ -198,6 +202,8 @@ class App:
                 self.cur_bubble.append("\n", "pikir")
             self._last_kind = kind
             self.cur_bubble.append(t, kind)
+            if kind == "jawab" and self.from_cloud:
+                self.mascot.cloud.feed(t)
         self._tok = []
         self.cur_bubble.relayout()
         self.chat.see("end")
@@ -242,7 +248,11 @@ class App:
                     self.status_lbl.config(text="")
                     self.append(a[0] + "\n", "sys")
                     self.set_busy(False)
+                    if self.from_cloud:
+                        self.mascot.cloud.say(a[0])
                 elif kind == "say":
+                    if self.from_cloud and "Gagal" in a[0]:
+                        self.mascot.cloud.feed(a[0])
                     self.append(a[0], a[1] if len(a) > 1 else None)
                 elif kind == "alert":
                     self.append("\n⚠️ Peringatan keamanan:\n", "sys")
@@ -260,6 +270,8 @@ class App:
                 elif kind == "end":
                     self.status_lbl.config(text="")
                     self.set_busy(False)
+                    if self.from_cloud:
+                        self.mascot.cloud.finish()
         except queue.Empty:
             pass
         self.flush_tokens()
@@ -282,7 +294,9 @@ class App:
         if self.mascot is None:
             return
         try:
-            self.mascot.set_state(state or ("tidur" if self.asleep else "idle"))
+            cloud = self.mascot.cloud
+            auto = "tidur" if self.asleep else "bicara" if cloud.paging else "berpikir" if self.busy else "idle"
+            self.mascot.set_state(state or auto)
         except Exception:
             pass
 
@@ -389,7 +403,7 @@ class App:
         def run():
             try:
                 import pyttsx3
-                e = pyttsx3.init()
+                e = self._tts = pyttsx3.init()
                 e.say(teks)
                 e.runAndWait()
             except Exception:
@@ -446,11 +460,38 @@ class App:
         if not ctl.stop:
             self.post(*item)
 
+    def ask_from_cloud(self, teks):
+        if self.busy or not self.ready:
+            self.mascot.cloud.label.config(text="Sebentar ya, aku masih sibuk atau bersiap...")
+            return False
+        self.from_cloud = True
+        self.mascot.cloud.begin()
+        self.kirim(teks)
+        return True
+
+    def stop_all(self):
+        self.stop_reply()
+        self.from_cloud = False
+        if self._tts is not None:
+            try:
+                self._tts.stop()
+            except Exception:
+                pass
+        if self.mascot is not None:
+            self.mascot.cloud.stop()
+        self.mascot_state(None)
+
     def send(self, event=None):
         teks = self.entry.get().strip()
         if not teks or self.busy or not self.ready:
             return
         self.entry.delete(0, "end")
+        self.from_cloud = False
+        if self.mascot is not None:
+            self.mascot.cloud.stop()
+        self.kirim(teks)
+
+    def kirim(self, teks):
         self.add_bubble("user", "Kamu", teks)
         cfg = self.cfg
 
@@ -459,6 +500,8 @@ class App:
                 self.wake()
             else:
                 self.append("(sedang tidur 💤, ketik 'bangun' untuk membangunkan)\n", "sys")
+                if self.from_cloud:
+                    self.mascot.cloud.say("Aku sedang tidur 💤 Ketik 'bangun' untuk membangunkan.")
             return
         if core.cocok(teks, cfg["kata_matikan"]):
             return self.quit_app()
@@ -486,7 +529,11 @@ class App:
                     self.set_busy(False)
                     return
                 self.consent_screen = True
-            self.root.iconify()
+            self._hidden = self.root.state() != "normal"
+            if not self._hidden:
+                self.root.iconify()
+            if self.mascot is not None:
+                self.mascot.cloud.hide()
             self.root.after(500, lambda: self.grab_and_go(teks, paksa, ctl))
         else:
             threading.Thread(target=self.reply, args=(teks, paksa, None, ctl), daemon=True).start()
@@ -514,8 +561,11 @@ class App:
                 img = core.ambil_layar()
         except Exception as e:
             self.append(f"(Gagal menangkap layar: {e})\n", "sys")
-        self.root.deiconify()
-        self.root.lift()
+        if not (self.from_cloud and self._hidden):
+            self.root.deiconify()
+            self.root.lift()
+        if self.from_cloud:
+            self.mascot.cloud.show()
         if not ctl.stop:
             threading.Thread(target=self.reply, args=(teks, paksa, img, ctl), daemon=True).start()
 

@@ -19,19 +19,26 @@ import tkinter as tk
 
 from PIL import Image, ImageChops, ImageTk
 
+import awan
 import core
 
-FRAME_RE = re.compile(r"^([A-Za-z]+)_(\d+)\.png$")
+FRAME_RE = re.compile(r"^([A-Za-z]+)_(\d+)\.(?:png|webp)$")
 KEY_RGB = (1, 2, 3)
 KEY = "#010203"
 SIZES = [("Kecil", 300), ("Sedang", 400), ("Besar", 520)]
-# animasi pengganti bila animasi untuk suatu keadaan belum ada
-FALLBACK = {
-    "idle": ["idle", "diam", "berpikir"],
-    "berpikir": ["berpikir", "idle"],
-    "bicara": ["bicara", "berpikir", "idle"],
-    "tidur": ["tidur", "idle", "berpikir"],
-}
+# (keadaan tubuh, yang diminta) -> (animasi, sekali putar?, keadaan tubuh sesudahnya)
+def next_clip(posture, want):
+    if posture == "stand":
+        return {"berpikir": ("mikirmulai", True, "think"), "bicara": ("bicara", False, "talk"),
+                "tidur": ("duduk", True, "sit")}.get(want, ("diam", False, "stand"))
+    if posture == "think":
+        return {"berpikir": ("berpikir", False, "think"),
+                "bicara": ("mikirbicara", True, "talk")}.get(want, ("tidaktau", True, "stand"))
+    if posture == "talk":
+        return ("bicara", False, "talk") if want == "bicara" else ("bicarasudah", True, "stand")
+    if want == "tidur":  # sit -> mengantuk sekali, lalu asleep -> ulang bagian tertidur
+        return ("tidur", posture == "sit", "asleep")
+    return ("bangun", True, "stand")
 
 
 # ---------- membaca animasi ----------
@@ -120,6 +127,8 @@ def load_frames(anim, target_h):
     if ub is None:
         raise ValueError("frame kosong")
     m = 4
+    if imgs[0].size == (297, 526):  # animasi bawaan: kanvas seragam, jangan dipotong
+        ub, m = (0, 0, 297, 526), 0
     box = (max(0, ub[0] - m), max(0, ub[1] - m), min(imgs[0].width, ub[2] + m), min(imgs[0].height, ub[3] + m))
     scale = target_h / (box[3] - box[1])
     w = max(1, round((box[2] - box[0]) * scale))
@@ -300,7 +309,9 @@ class Mascot:
         self.cur = None
         self.cur_key = None
         self.idx = 0
-        self.static = False
+        self.posture, self.playing, self.pending = "stand", None, None
+        self.step = 1
+        self._click_job = None
         self.visible = False
         self.size = None
         self.pos = None
@@ -311,6 +322,7 @@ class Mascot:
         self.win = None
         self.renderer = None
         self._build()
+        self.cloud = awan.Awan(self)
         self.root.after(80, self._poll)
 
     # --- jendela ---
@@ -336,7 +348,7 @@ class Mascot:
         w.bind("<ButtonPress-1>", self._press)
         w.bind("<B1-Motion>", self._motion)
         w.bind("<ButtonRelease-1>", self._release)
-        w.bind("<Double-Button-1>", lambda e: self.app.show_chat())
+        w.bind("<Double-Button-1>", self._double)
         w.bind("<ButtonPress-3>", self._popup)
         self.cur = None
         self.cur_key = None
@@ -347,6 +359,8 @@ class Mascot:
         was = self.visible
         self.hide()
         self._free_all()
+        self.playing = self.pending = None
+        self.posture = "stand"
         try:
             self.win.destroy()
         except tk.TclError:
@@ -369,6 +383,8 @@ class Mascot:
 
     def hide(self):
         self.visible = False
+        if getattr(self, "cloud", None):
+            self.cloud.hide()
         if self._job:
             self.root.after_cancel(self._job)
             self._job = None
@@ -389,34 +405,34 @@ class Mascot:
         except (TypeError, ValueError):
             return 400
 
-    def pick(self, state):
-        pref = self.cfg.get("maskot_anim", "otomatis")
-        if pref != "otomatis" and pref in self.anims:
-            return pref
-        for s in FALLBACK.get(state, [state, "idle"]):
-            if s in self.anims:
-                return s
-        return next(iter(self.anims), None)
-
     def set_state(self, state):
         if state != self.state:
             self.state = state
-            self.request()
+            self.advance()
+
+    def advance(self):
+        if self.playing and self.playing[1]:
+            return  # transisi diselesaikan dulu
+        pref = self.cfg.get("maskot_anim", "otomatis")
+        spec = (pref, False, "stand") if pref in self.anims else next_clip(self.posture, self.state)
+        if spec == self.playing:
+            self.pending = None
+            return
+        self.pending = spec
+        self.request()
 
     def request(self):
-        key, h = self.pick(self.state), self.height()
-        ck = (key, h)
-        if ck == self.cur_key and self.cur is not None:
-            self._update_static()
-            return
+        spec = self.pending or self.playing
+        if spec is None:
+            return self.advance()
+        name = spec[0] if spec[0] in self.anims else ("diam" if "diam" in self.anims else next(iter(self.anims), None))
+        ck = (name, self.height())
         if ck in self.cache:
             self.cache.move_to_end(ck)
             self._apply(ck, self.cache[ck])
-            return
-        if self._loading == ck:
-            return
-        self._loading = ck
-        threading.Thread(target=self._worker, args=(ck, self.anims.get(key), self.renderer), daemon=True).start()
+        elif self._loading != ck:
+            self._loading = ck
+            threading.Thread(target=self._worker, args=(ck, self.anims.get(name), self.renderer), daemon=True).start()
 
     def _worker(self, ck, anim, renderer):
         try:
@@ -442,17 +458,13 @@ class Mascot:
                 enc, w, h, fps = rest
                 prep = renderer.build(enc, w, h, fps)
                 self.cache[ck] = prep
-                while len(self.cache) > 2:
-                    for k in list(self.cache):
-                        if self.cache[k] is not self.cur:
-                            self.cache.pop(k).free()
-                            break
-                    else:
+                # batasi memori sekitar 220 MB; yang paling lama tidak dipakai dibuang
+                for k in list(self.cache):
+                    if sum(p.n * p.w * p.h * 4 for p in self.cache.values()) <= 220_000_000:
                         break
-                if (self.pick(self.state), self.height()) == ck:
-                    self._apply(ck, prep)
-                else:
-                    self.request()
+                    if k != ck and self.cache[k] is not self.cur:
+                        self.cache.pop(k).free()
+                self.request()
         except queue.Empty:
             pass
         self.root.after(80, self._poll)
@@ -468,42 +480,52 @@ class Mascot:
         self.cur_key = None
 
     # --- menggambar & animasi ---
-    def _update_static(self):
-        was = self.static
-        self.static = self.state == "tidur" and self.cur_key and self.cur_key[0] != "tidur" \
-            and self.cfg.get("maskot_anim", "otomatis") == "otomatis"
-        if self.static != was and self.visible:
-            self._draw()
-            self._schedule()
-
     def _apply(self, ck, prep):
-        self.cur_key, self.cur, self.idx = ck, prep, 0
-        self._set_size(prep.w, prep.h)
-        self.static = self.state == "tidur" and ck[0] != "tidur" and self.cfg.get("maskot_anim", "otomatis") == "otomatis"
+        baru = self.pending is not None
+        if baru:
+            self.playing, self.pending = self.pending, None
+            if not self.playing[1]:
+                self.posture = self.playing[2]
+        if baru or self.cur is None or ck != self.cur_key:
+            self.cur_key, self.cur, self.step = ck, prep, 1
+            self.idx = prep.n * 3 // 4 if self.playing[0] == "tidur" and not self.playing[1] else 0
+            self._set_size(prep.w, prep.h)
         if self.visible:
             self._draw()
             self._schedule()
 
     def _draw(self):
         if self.cur is not None and self.cur.items:
-            self.renderer.show(self.cur, self.idx % self.cur.n, 110 if self.static else 255)
+            self.renderer.show(self.cur, self.idx % self.cur.n)
 
     def _schedule(self):
         if self._job:
             self.root.after_cancel(self._job)
             self._job = None
-        if self.visible and self.cur is not None and self.cur.n > 1 and not self.static:
+        if self.visible and self.cur is not None:
             self._job = self.root.after(max(1, int(1000 / self.cur.fps)), self._tick)
 
     def _tick(self):
         self._job = None
-        if not self.visible or self.cur is None:
+        if not self.visible or self.cur is None or self.playing is None:
             return
         t0 = time.perf_counter()
-        self.idx = (self.idx + 1) % self.cur.n
+        name, once, after = self.playing
+        n = self.cur.n
+        if once and self.idx >= n - 1:  # transisi selesai
+            self.posture, self.playing = after, None
+            self.advance()
+            if self.playing is None:
+                return  # tahan frame terakhir sampai animasi berikut termuat
+        elif name == "tidur" and not once:  # napas tidur: bolak-balik di seperempat terakhir
+            if not n * 3 // 4 <= self.idx + self.step < n:
+                self.step = -self.step
+            self.idx += self.step
+        else:
+            self.idx = (self.idx + 1) % n
         self._draw()
-        if not self.static:
-            delay = max(1, int(1000 / self.cur.fps - (time.perf_counter() - t0) * 1000))
+        delay = max(1, int(1000 / self.cur.fps - (time.perf_counter() - t0) * 1000))
+        if self._job is None:
             self._job = self.root.after(delay, self._tick)
 
     # --- posisi ---
@@ -529,31 +551,52 @@ class Mascot:
         self.size = (w, h)
         self.pos = self._clamp(x, y, w, h)
         self.win.geometry(f"{w}x{h}+{self.pos[0]}+{self.pos[1]}")
+        if getattr(self, "cloud", None):
+            self.cloud.follow()
 
     def _press(self, e):
         self._drag = (e.x_root - self.win.winfo_x(), e.y_root - self.win.winfo_y())
+        self._start = (e.x_root, e.y_root)
+        self._moved = False
 
     def _motion(self, e):
         if not self._drag:
             return
+        if not self._moved and abs(e.x_root - self._start[0]) + abs(e.y_root - self._start[1]) < 6:
+            return
+        self._moved = True
         x, y = e.x_root - self._drag[0], e.y_root - self._drag[1]
         self.pos = (x, y)
         self.win.geometry(f"+{x}+{y}")
+        self.cloud.follow()
 
     def _release(self, e):
         if not self._drag or not self.size:
             return
         self._drag = None
+        if not self._moved:  # klik kiri biasa -> pop up awan
+            self._click_job = self.root.after(250, self.cloud.toggle)
+            return
         self.pos = self._clamp(self.pos[0], self.pos[1], *self.size)
         self.win.geometry(f"+{self.pos[0]}+{self.pos[1]}")
         self.cfg["maskot_x"] = int(self.pos[0] + self.size[0] / 2)
         self.cfg["maskot_y"] = int(self.pos[1] + self.size[1])
         core.save_config(self.cfg)
 
+    def _double(self, e):
+        if self._click_job:
+            self.root.after_cancel(self._click_job)
+        self.cloud.hide()
+        self.app.show_chat()
+
     # --- menu klik kanan ---
     def _popup(self, e):
         m = tk.Menu(self.win, tearoff=0)
         self._menu_vars = []
+        if self.app.busy or self.cloud.paging:
+            m.add_command(label="■ Berhenti", command=self.app.stop_all)
+            m.add_separator()
+        m.add_command(label="Tanya (pop up awan)", command=self.cloud.show)
         m.add_command(label="Buka chat", command=self.app.show_chat)
         m.add_separator()
 
@@ -591,8 +634,9 @@ class Mascot:
     def set_anim(self, name):
         self.cfg["maskot_anim"] = name
         core.save_config(self.cfg)
-        self.request()
-        self._update_static()
+        self.playing = None
+        self.posture = "stand"
+        self.advance()
 
     def set_topmost(self, v):
         self.cfg["maskot_di_atas"] = bool(v)
