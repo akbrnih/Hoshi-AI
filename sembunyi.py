@@ -6,7 +6,7 @@ from PIL import Image, ImageTk
 
 import ui_theme as T
 
-KEY, UKURAN = "#010203", 56
+UKURAN = 56
 
 
 def lindungi(win, on=True):
@@ -32,23 +32,26 @@ class Ikon:
         w.overrideredirect(True)
         w.attributes("-topmost", True)
         w.attributes("-alpha", 0.75)
-        if sys.platform == "win32":
-            w.attributes("-transparentcolor", KEY)
         im = Image.open(T.asset("icon_ico")).convert("RGBA").resize((UKURAN, UKURAN), Image.Resampling.LANCZOS)
-        bg = Image.new("RGB", im.size, (1, 2, 3))
-        bg.paste(im, (0, 0), im.getchannel("A").point(lambda v: 255 if v > 100 else 0))
+        bg = Image.new("RGB", im.size, (26, 42, 74))
+        bg.paste(im, (0, 0), im.getchannel("A"))
         self.img = ImageTk.PhotoImage(bg)
-        lb = tk.Label(w, image=self.img, bg=KEY, bd=0, cursor="hand2")
+        lb = tk.Label(w, image=self.img, bg="#6fa8ff", bd=2, cursor="hand2")
         lb.pack()
         lb.bind("<Button-1>", lambda e: app.set_sembunyi(False))
         lb.bind("<Button-3>", self.menu)
 
     def show(self):
-        L, T_, R, B = self.app.mascot.work_area()
-        self.pos = (L + 12, B - UKURAN - 12)
-        self.win.geometry(f"{UKURAN}x{UKURAN}+{self.pos[0]}+{self.pos[1]}")
+        m = self.app.mascot
+        L, atas, R, B = m.work_area()
+        x, y = L + 12, B - UKURAN - 16
+        if m.pos and m.size:  # tempat maskot tadi berdiri, pasti ada di layar
+            x, y = m.pos[0] + m.size[0] // 2 - UKURAN // 2, m.pos[1] + m.size[1] - UKURAN - 8
+        self.pos = (int(min(max(x, L), R - UKURAN - 4)), int(min(max(y, atas), B - UKURAN - 4)))
+        self.win.geometry(f"{UKURAN + 4}x{UKURAN + 4}+{self.pos[0]}+{self.pos[1]}")
         self.win.deiconify()
-        lindungi(self.win)
+        self.win.attributes("-topmost", True)
+        self.win.lift()
 
     def hide(self):
         self.win.withdraw()

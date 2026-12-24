@@ -50,7 +50,7 @@ class Awan:
         self.win.lift()
         hidden = self.app.cfg.get("mode_sembunyi")
         self.win.attributes("-alpha", 0.6 if hidden else 0.9)
-        sembunyi.lindungi(self.win, hidden)
+        sembunyi.lindungi(self.win, bool(hidden and self.app.cfg.get("anti_rekam")))
         if focus:
             self.entry.focus_force()
 

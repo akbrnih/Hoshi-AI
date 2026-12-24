@@ -32,6 +32,11 @@ class App:
         self.root = root
         self.cfg = core.load_config()
         self.ikon = None
+        if not startup:
+            self.cfg["mode_sembunyi"] = False
+            core.save_config(self.cfg)
+        (core.data_dir() / "tampilkan").unlink(missing_ok=True)
+        root.after(1000, self.cek_panggilan)
         self.ringkas = bool(startup and (self.cfg.get("mode_sembunyi") or (
             self.cfg.get("mulai_ringkas") and self.cfg.get("maskot_tampil"))))
         if self.ringkas:
@@ -324,6 +329,14 @@ class App:
         except Exception as e:
             self.append(f"(Maskot bermasalah: {e})\n", "sys")
 
+    def cek_panggilan(self):
+        tanda = core.data_dir() / "tampilkan"
+        if tanda.exists():
+            tanda.unlink(missing_ok=True)
+            self.set_sembunyi(False)
+            self.show_chat()
+        self.root.after(1000, self.cek_panggilan)
+
     def set_sembunyi(self, on):
         self.cfg["mode_sembunyi"] = bool(on)
         core.save_config(self.cfg)
@@ -354,7 +367,7 @@ class App:
         r.attributes("-alpha", 0.7 if hidden else 1.0)
         if sys.platform == "win32":
             r.attributes("-toolwindow", hidden)  # tanpa tombol taskbar
-        sembunyi.lindungi(r, hidden)
+        sembunyi.lindungi(r, bool(hidden and self.cfg.get("anti_rekam")))
 
     def show_chat(self):
         r = self.root
@@ -755,7 +768,7 @@ class App:
         w.transient(self.root)
         T.set_icon(w)
         T.dark_titlebar(w)
-        if c.get("mode_sembunyi"):
+        if c.get("mode_sembunyi") and c.get("anti_rekam"):
             sembunyi.lindungi(w)
         footer = tk.Frame(w, bg=C["bg_main"])
         footer.pack(side="bottom", fill="x", pady=(2, 10))  # dipasang dulu agar tidak terpotong
@@ -845,7 +858,9 @@ class App:
         v_ringkas = tk.BooleanVar(value=c.get("mulai_ringkas", True))
         chk(t, "Saat laptop menyala: hanya maskot + pop up sambutan", v_ringkas)
         v_sembunyi = tk.BooleanVar(value=c.get("mode_sembunyi", False))
-        chk(t, "Mode sembunyi (hanya ikon, tidak ikut rekaman/screenshot)", v_sembunyi)
+        chk(t, "Mode sembunyi (hanya ikon kecil)", v_sembunyi)
+        v_rekam = tk.BooleanVar(value=c.get("anti_rekam", False))
+        chk(t, "Saat sembunyi, jangan ikut rekaman/screenshot (percobaan)", v_rekam)
         lbl(t, "Mode tampilan maskot: halus (tepi mulus) atau kompatibel (jika maskot tidak muncul / berkedip)")
         m_mode = combo(t, ["halus", "kompatibel"], c.get("maskot_mode", "halus"))
 
@@ -929,7 +944,8 @@ class App:
                 iv = 15
             mode_lama = c.get("maskot_mode", "halus")
             c.update(maskot_tampil=v_maskot.get(), maskot_mode=m_mode.get(),
-                     mulai_ringkas=v_ringkas.get(), mode_sembunyi=v_sembunyi.get())
+                     mulai_ringkas=v_ringkas.get(), mode_sembunyi=v_sembunyi.get(),
+                     anti_rekam=v_rekam.get())
             c.update(nama_ai=nama_ai.get().strip() or "Hoshicorn", nama_pengguna=nama_user.get().strip(),
                      sapaan=sapaan.get().strip() or "Selamat datang kembali", persona=persona.get("1.0", "end").strip(),
                      kata_tidur=csv(k_tidur.get(), c["kata_tidur"]), kata_bangun=csv(k_bangun.get(), c["kata_bangun"]),
@@ -995,6 +1011,8 @@ def single_instance():
 
 def main():
     if not single_instance():
+        if "--startup" not in sys.argv:
+            (core.data_dir() / "tampilkan").touch()
         return
     if sys.platform == "win32":
         try:
