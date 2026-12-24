@@ -3,6 +3,7 @@ import re
 import sys
 import tkinter as tk
 
+import sembunyi
 from ui_theme import FONT
 
 KEY, FILL, LINE, TEXT = "#010203", "#eaf2ff", "#6fa8ff", "#10213f"
@@ -41,21 +42,29 @@ class Awan:
     def toggle(self):
         self.hide() if self.win.state() != "withdrawn" else self.show()
 
-    def show(self):
+    def show(self, focus=True):
         if not self.label.cget("text"):
             self.label.config(text="Mau tanya apa? ✨")
         self.win.deiconify()
         self.follow()
         self.win.lift()
-        self.entry.focus_force()
+        hidden = self.app.cfg.get("mode_sembunyi")
+        self.win.attributes("-alpha", 0.6 if hidden else 0.9)
+        sembunyi.lindungi(self.win, hidden)
+        if focus:
+            self.entry.focus_force()
 
     def hide(self):
         self.win.withdraw()
 
     def follow(self):
-        if not self.m.pos or not self.m.size:
+        ikon = self.app.ikon
+        if self.app.cfg.get("mode_sembunyi") and ikon:
+            (x, y), mw = ikon.pos, sembunyi.UKURAN
+        elif self.m.pos and self.m.size:
+            (x, y), mw = self.m.pos, self.m.size[0]
+        else:
             return
-        (x, y), (mw, mh) = self.m.pos, self.m.size
         L, T, R, B = self.m._bounds()
         ax = x + mw - 30
         if ax + W > R:

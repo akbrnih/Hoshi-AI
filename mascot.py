@@ -616,6 +616,7 @@ class Mascot:
 
         v_top = tk.BooleanVar(value=bool(self.cfg.get("maskot_di_atas", True)))
         m.add_checkbutton(label="Selalu di atas jendela lain", variable=v_top, command=lambda: self.set_topmost(v_top.get()))
+        m.add_command(label="Mode sembunyi", command=lambda: self.app.set_sembunyi(True))
         m.add_command(label="Sembunyikan maskot", command=self.hide_by_user)
         m.add_separator()
         m.add_command(label="Tutup aplikasi", command=self.app.quit_now)
@@ -645,6 +646,9 @@ class Mascot:
             self.win.attributes("-topmost", bool(v))
         except tk.TclError:
             pass
+
+    def work_area(self):
+        return work_area(self.root)
 
     def hide_by_user(self):
         self.cfg["maskot_tampil"] = False

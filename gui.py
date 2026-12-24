@@ -10,6 +10,7 @@ from tkinter import ttk, messagebox
 import core
 import mascot
 import security
+import sembunyi
 import ui_theme as T
 from ui_theme import C, FONT
 
@@ -27,9 +28,14 @@ def csv(s, fallback):
 
 
 class App:
-    def __init__(self, root):
+    def __init__(self, root, startup=False):
         self.root = root
         self.cfg = core.load_config()
+        self.ikon = None
+        self.ringkas = bool(startup and (self.cfg.get("mode_sembunyi") or (
+            self.cfg.get("mulai_ringkas") and self.cfg.get("maskot_tampil"))))
+        if self.ringkas:
+            root.withdraw()
         self.history = core.load_memory()
         self.q = queue.Queue()
         self.ready = False
@@ -244,6 +250,9 @@ class App:
                     self.hide_bar()
                     self.status_lbl.config(text="")
                 elif kind == "fatal":
+                    if self.ringkas:
+                        self.ringkas = False
+                        self.show_chat()
                     self.hide_bar()
                     self.status_lbl.config(text="")
                     self.append(a[0] + "\n", "sys")
@@ -258,8 +267,10 @@ class App:
                     self.append("\n⚠️ Peringatan keamanan:\n", "sys")
                     self.append(a[0] + "\n", "rep")
                     self.append("Ketik 'cek keamanan' untuk analisis lengkap.\n", "sys")
-                    self.root.bell()
                     try:
+                        if self.cfg.get("mode_sembunyi"):
+                            continue
+                        self.root.bell()
                         self.root.deiconify()
                         self.root.lift()
                     except tk.TclError:
@@ -282,11 +293,12 @@ class App:
         try:
             if self.mascot is None:
                 self.mascot = mascot.Mascot(self)
-            if self.cfg.get("maskot_tampil", True):
-                self.mascot.show()
-                self.mascot_state(None)
+                self.ikon = sembunyi.Ikon(self)
+            self.mascot_state(None)
+            self.apply_sembunyi()
         except Exception as e:
             self.mascot = None
+            self.show_chat()
             self.append(f"(Maskot tidak bisa dimuat: {e})\n", "sys")
 
     def mascot_state(self, state):
@@ -308,15 +320,45 @@ class App:
                 return
             if mode_berubah:
                 self.mascot.rebuild()
-            if self.cfg.get("maskot_tampil", True):
-                self.mascot.show()
-            else:
-                self.mascot.hide()
+            self.apply_sembunyi()
         except Exception as e:
             self.append(f"(Maskot bermasalah: {e})\n", "sys")
 
+    def set_sembunyi(self, on):
+        self.cfg["mode_sembunyi"] = bool(on)
+        core.save_config(self.cfg)
+        self.apply_sembunyi()
+
+    def apply_sembunyi(self):
+        if self.mascot is None:
+            return
+        dari_ikon = self.ikon.win.state() != "withdrawn"
+        if self.cfg.get("mode_sembunyi"):
+            self.mascot.hide()
+            self.root.withdraw()
+            self.ikon.show()
+            return
+        self.ikon.hide()
+        self.mascot.cloud.win.attributes("-alpha", 0.9)
+        sembunyi.lindungi(self.mascot.cloud.win, False)
+        self._gaya_chat(False)
+        if self.cfg.get("maskot_tampil", True):
+            self.mascot.show()
+        else:
+            self.mascot.hide()
+            if dari_ikon:
+                self.show_chat()
+
+    def _gaya_chat(self, hidden):
+        r = self.root
+        r.attributes("-alpha", 0.7 if hidden else 1.0)
+        if sys.platform == "win32":
+            r.attributes("-toolwindow", hidden)  # tanpa tombol taskbar
+        sembunyi.lindungi(r, hidden)
+
     def show_chat(self):
         r = self.root
+        self._gaya_chat(bool(self.cfg.get("mode_sembunyi")))
         r.deiconify()
         if r.state() == "iconic":
             r.state("normal")
@@ -331,7 +373,7 @@ class App:
 
     def on_close_button(self):
         """Tombol X: bila maskot tampil, cukup sembunyikan chat (buka lagi lewat klik kanan maskot)."""
-        if self.mascot is not None and self.mascot.visible:
+        if self.mascot is not None and (self.mascot.visible or self.cfg.get("mode_sembunyi")):
             self.root.withdraw()
         else:
             self.on_close()
@@ -392,9 +434,18 @@ class App:
         sapa = self.cfg["sapaan"] + (f", {nama}!" if nama else "!")
         if bangun:
             sapa = "Aku sudah bangun. " + sapa
+        sambut, self.ringkas = self.ringkas and not bangun, False
+        if sambut and self.mascot is None:
+            self.start_mascot()
+        lewat_awan = sambut and self.mascot is not None and not self.cfg.get("mode_sembunyi")
+        if lewat_awan:
+            self.from_cloud = True
         self.add_bubble("ai", self.cfg["nama_ai"], sapa)
         self.speak(sapa)
-        self.entry.focus()
+        if lewat_awan:
+            self.mascot.cloud.show(focus=False)
+        else:
+            self.entry.focus()
 
     def speak(self, teks):
         if not self.cfg.get("suara"):
@@ -696,12 +747,18 @@ class App:
         c = self.cfg
         w = tk.Toplevel(self.root)
         w.title(f"Pengaturan — {c['nama_ai']}")
-        w.geometry("640x720")
-        w.minsize(560, 600)
+        L, atas, R, bawah = mascot.work_area(self.root)
+        tinggi = min(720, bawah - atas - 50)
+        w.geometry(f"640x{tinggi}+{L + max(0, (R - L - 640) // 2)}+{atas}")
+        w.minsize(560, min(420, tinggi))
         w.configure(bg=C["bg_main"])
         w.transient(self.root)
         T.set_icon(w)
         T.dark_titlebar(w)
+        if c.get("mode_sembunyi"):
+            sembunyi.lindungi(w)
+        footer = tk.Frame(w, bg=C["bg_main"])
+        footer.pack(side="bottom", fill="x", pady=(2, 10))  # dipasang dulu agar tidak terpotong
 
         top = tk.Frame(w, bg=C["bg_main"])
         top.pack(fill="x", padx=14, pady=(12, 0))
@@ -717,9 +774,27 @@ class App:
         nb = ttk.Notebook(w, style="Hoshicorn.TNotebook")
         nb.pack(fill="both", expand=True, padx=12, pady=(10, 6))
 
+        pages = {}
+
+        def gulir(e):
+            cv = pages.get(nb.select())
+            if cv and e.widget.winfo_class() != "Text" and cv.bbox("all")[3] > cv.winfo_height():
+                cv.yview_scroll(-1 if e.delta > 0 else 1, "units")
+        w.bind("<MouseWheel>", gulir)
+
         def tab(name):
-            f = tk.Frame(nb, bg=C["bg_surface"], padx=14, pady=10, highlightbackground=C["border"], highlightthickness=1)
-            nb.add(f, text=name)
+            box = tk.Frame(nb, bg=C["bg_surface"])
+            nb.add(box, text=name)
+            cv = tk.Canvas(box, bg=C["bg_surface"], highlightthickness=0, height=1)
+            sb = ttk.Scrollbar(box, orient="vertical", command=cv.yview, style="Hoshicorn.Vertical.TScrollbar")
+            sb.pack(side="right", fill="y")
+            cv.pack(side="left", fill="both", expand=True)
+            cv.configure(yscrollcommand=sb.set)
+            f = tk.Frame(cv, bg=C["bg_surface"], padx=14, pady=10, highlightbackground=C["border"], highlightthickness=1)
+            item = cv.create_window(0, 0, window=f, anchor="nw")
+            f.bind("<Configure>", lambda e: cv.configure(scrollregion=(0, 0, e.width, e.height)))
+            cv.bind("<Configure>", lambda e: cv.itemconfigure(item, width=e.width))
+            pages[str(box)] = cv
             return f
 
         def lbl(p, t, muted=False):
@@ -767,6 +842,10 @@ class App:
         chk(t, "Suara AI (membaca jawaban)", v_suara)
         v_maskot = tk.BooleanVar(value=c.get("maskot_tampil", True))
         chk(t, "Tampilkan maskot di desktop", v_maskot)
+        v_ringkas = tk.BooleanVar(value=c.get("mulai_ringkas", True))
+        chk(t, "Saat laptop menyala: hanya maskot + pop up sambutan", v_ringkas)
+        v_sembunyi = tk.BooleanVar(value=c.get("mode_sembunyi", False))
+        chk(t, "Mode sembunyi (hanya ikon, tidak ikut rekaman/screenshot)", v_sembunyi)
         lbl(t, "Mode tampilan maskot: halus (tepi mulus) atau kompatibel (jika maskot tidak muncul / berkedip)")
         m_mode = combo(t, ["halus", "kompatibel"], c.get("maskot_mode", "halus"))
 
@@ -849,7 +928,8 @@ class App:
             except ValueError:
                 iv = 15
             mode_lama = c.get("maskot_mode", "halus")
-            c.update(maskot_tampil=v_maskot.get(), maskot_mode=m_mode.get())
+            c.update(maskot_tampil=v_maskot.get(), maskot_mode=m_mode.get(),
+                     mulai_ringkas=v_ringkas.get(), mode_sembunyi=v_sembunyi.get())
             c.update(nama_ai=nama_ai.get().strip() or "Hoshicorn", nama_pengguna=nama_user.get().strip(),
                      sapaan=sapaan.get().strip() or "Selamat datang kembali", persona=persona.get("1.0", "end").strip(),
                      kata_tidur=csv(k_tidur.get(), c["kata_tidur"]), kata_bangun=csv(k_bangun.get(), c["kata_bangun"]),
@@ -870,9 +950,10 @@ class App:
                 self.ready = False
                 threading.Thread(target=self.setup_model, daemon=True).start()
 
-        footer = tk.Frame(w, bg=C["bg_main"])
-        footer.pack(fill="x", pady=(2, 12))
-        T.RButton(footer, "Simpan", simpan, kind="primary", padx=26, pady=9).pack()
+        tombol = tk.Frame(footer, bg=C["bg_main"])
+        tombol.pack()
+        T.RButton(tombol, "Simpan", simpan, kind="primary", padx=26, pady=9).pack(side="left", padx=6)
+        T.RButton(tombol, "Batal", w.destroy, kind="primary", padx=26, pady=9).pack(side="left", padx=6)
 
     def setup_model(self):
         try:
@@ -922,7 +1003,7 @@ def main():
         except Exception:
             pass
     root = tk.Tk()
-    App(root)
+    App(root, startup="--startup" in sys.argv)
     root.mainloop()
 
 

@@ -42,6 +42,8 @@
     "matikan ai"
   ],
   "maskot_tampil": true,
+  "mulai_ringkas": true,
+  "mode_sembunyi": false,
   "maskot_tinggi": 400,
   "maskot_di_atas": true,
   "maskot_mode": "halus",

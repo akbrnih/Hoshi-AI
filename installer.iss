@@ -1,6 +1,6 @@
 ; Skrip Inno Setup: membuat AILokal-Setup.exe
 #define AppName "Hoshicorn"
-#define AppVersion "1.4.0"
+#define AppVersion "1.5.0"
 
 [Setup]
 AppId={{B7C1F3A2-5E4D-4C8B-9A61-2D7E0F4A9C11}
@@ -30,7 +30,7 @@ Source: "dist\AILokal\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 [Icons]
 Name: "{group}\Hoshicorn"; Filename: "{app}\AILokal.exe"
 Name: "{autodesktop}\Hoshicorn"; Filename: "{app}\AILokal.exe"; Tasks: desktopicon
-Name: "{userstartup}\Hoshicorn"; Filename: "{app}\AILokal.exe"; Tasks: autostart
+Name: "{userstartup}\Hoshicorn"; Filename: "{app}\AILokal.exe"; Parameters: "--startup"; Tasks: autostart
 
 [Run]
 Filename: "{app}\AILokal.exe"; Description: "Jalankan Hoshicorn sekarang"; Flags: nowait postinstall skipifsilent

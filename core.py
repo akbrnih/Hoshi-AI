@@ -57,6 +57,8 @@ def load_config():
     cfg = _merge(default, user)  # kunci baru dari versi baru otomatis ikut
     if cfg.get("model") == "qwen3:4b":  # varian lama ini selalu 'berpikir' & bocor ke jawaban
         cfg["model"] = "qwen3:4b-instruct"
+    for k in ("nama_ai", "persona"):  # nama lama -> Hoshicorn
+        cfg[k] = re.sub(r"\bHoshi\b", "Hoshicorn", cfg[k])
     return cfg
 
 
