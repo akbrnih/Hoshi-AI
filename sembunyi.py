@@ -31,7 +31,7 @@ class Ikon:
         w.withdraw()
         w.overrideredirect(True)
         w.attributes("-topmost", True)
-        w.attributes("-alpha", 0.75)
+        w.attributes("-alpha", 0.7)
         im = Image.open(T.asset("icon_ico")).convert("RGBA").resize((UKURAN, UKURAN), Image.Resampling.LANCZOS)
         bg = Image.new("RGB", im.size, (26, 42, 74))
         bg.paste(im, (0, 0), im.getchannel("A"))

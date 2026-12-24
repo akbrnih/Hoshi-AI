@@ -616,8 +616,7 @@ class Mascot:
 
         v_top = tk.BooleanVar(value=bool(self.cfg.get("maskot_di_atas", True)))
         m.add_checkbutton(label="Selalu di atas jendela lain", variable=v_top, command=lambda: self.set_topmost(v_top.get()))
-        m.add_command(label="Mode sembunyi", command=lambda: self.app.set_sembunyi(True))
-        m.add_command(label="Sembunyikan maskot", command=self.hide_by_user)
+        m.add_command(label="Sembunyikan (jadi ikon)", command=lambda: self.app.set_sembunyi(True))
         m.add_separator()
         m.add_command(label="Tutup aplikasi", command=self.app.quit_now)
         self._menu_vars = [v_sz, v_an, v_top]
@@ -649,9 +648,3 @@ class Mascot:
 
     def work_area(self):
         return work_area(self.root)
-
-    def hide_by_user(self):
-        self.cfg["maskot_tampil"] = False
-        core.save_config(self.cfg)
-        self.hide()
-        self.app.append("(maskot disembunyikan; nyalakan lagi di Pengaturan > Umum)\n", "sys")
